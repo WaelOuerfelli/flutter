@@ -1,0 +1,13 @@
+
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "Relevé",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions"
+}

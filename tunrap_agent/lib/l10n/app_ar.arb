@@ -1,0 +1,13 @@
+
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "المهام",
+  "tabSurvey": "المسح",
+  "tabSync": "المزامنة",
+  "tabWorks": "الأشغال",
+  "login": "تسجيل الدخول",
+  "badge": "رقم التسجيل",
+  "pin": "الرمز السري",
+  "myMissions": "مهامي"
+}

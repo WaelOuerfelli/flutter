@@ -1,0 +1,18 @@
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "Relevé",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sûres, relevées en un geste.",
+  "loginSubtitle": "TunRAP Lite · application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardés sur l'appareil : connexion possible sans réseau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "Déconnexion"
+}
