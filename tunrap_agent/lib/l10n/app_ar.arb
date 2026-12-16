@@ -98,5 +98,21 @@
   "kindAnomalies": "العيوب والصور",
   "kindRadar": "قياسات الرادار",
   "kindTrack": "مسار GPS والكشوفات",
-  "kindProof": "إثبات الأشغال"
+  "kindProof": "إثبات الأشغال",
+  "worksTitle": "الأشغال",
+  "proofTitle": "إثبات الأشغال",
+  "proofRequestedBy": "مطلوبة من الوالي · متابعة M6",
+  "toVerifyBadge": "للتحقق",
+  "readyBadge": "جاهزة للإرسال",
+  "sentBadge": "تم الإرسال",
+  "beforeCaption": "قبل · 2022",
+  "afterCaption": "بعد · صورة اليوم",
+  "conformityLabel": "المطابقة",
+  "wPlateau": "ارتفاع المنصة مطابق",
+  "wMarquage": "التخطيط الأبيض ظاهر",
+  "wPanneaux": "اللافتات موجودة",
+  "wEclairage": "إنارة الممر",
+  "takePhoto": "التقاط الصورة",
+  "sendProof": "إرسال الإثبات",
+  "noProofs": "لا توجد إثباتات مطلوبة."
 }

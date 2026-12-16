@@ -310,4 +310,52 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get kindProof => 'إثبات الأشغال';
+
+  @override
+  String get worksTitle => 'الأشغال';
+
+  @override
+  String get proofTitle => 'إثبات الأشغال';
+
+  @override
+  String get proofRequestedBy => 'مطلوبة من الوالي · متابعة M6';
+
+  @override
+  String get toVerifyBadge => 'للتحقق';
+
+  @override
+  String get readyBadge => 'جاهزة للإرسال';
+
+  @override
+  String get sentBadge => 'تم الإرسال';
+
+  @override
+  String get beforeCaption => 'قبل · 2022';
+
+  @override
+  String get afterCaption => 'بعد · صورة اليوم';
+
+  @override
+  String get conformityLabel => 'المطابقة';
+
+  @override
+  String get wPlateau => 'ارتفاع المنصة مطابق';
+
+  @override
+  String get wMarquage => 'التخطيط الأبيض ظاهر';
+
+  @override
+  String get wPanneaux => 'اللافتات موجودة';
+
+  @override
+  String get wEclairage => 'إنارة الممر';
+
+  @override
+  String get takePhoto => 'التقاط الصورة';
+
+  @override
+  String get sendProof => 'إرسال الإثبات';
+
+  @override
+  String get noProofs => 'لا توجد إثباتات مطلوبة.';
 }

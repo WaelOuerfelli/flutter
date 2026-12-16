@@ -688,6 +688,102 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Preuve de travaux'**
   String get kindProof;
+
+  /// No description provided for @worksTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Travaux'**
+  String get worksTitle;
+
+  /// No description provided for @proofTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Preuve de travaux'**
+  String get proofTitle;
+
+  /// No description provided for @proofRequestedBy.
+  ///
+  /// In fr, this message translates to:
+  /// **'Demandée par le gouverneur · suivi M6'**
+  String get proofRequestedBy;
+
+  /// No description provided for @toVerifyBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'À vérifier'**
+  String get toVerifyBadge;
+
+  /// No description provided for @readyBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Prête à envoyer'**
+  String get readyBadge;
+
+  /// No description provided for @sentBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyée'**
+  String get sentBadge;
+
+  /// No description provided for @beforeCaption.
+  ///
+  /// In fr, this message translates to:
+  /// **'AVANT · 2022'**
+  String get beforeCaption;
+
+  /// No description provided for @afterCaption.
+  ///
+  /// In fr, this message translates to:
+  /// **'APRÈS · photo du jour'**
+  String get afterCaption;
+
+  /// No description provided for @conformityLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'CONFORMITÉ'**
+  String get conformityLabel;
+
+  /// No description provided for @wPlateau.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hauteur du plateau conforme'**
+  String get wPlateau;
+
+  /// No description provided for @wMarquage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Marquage blanc visible'**
+  String get wMarquage;
+
+  /// No description provided for @wPanneaux.
+  ///
+  /// In fr, this message translates to:
+  /// **'Panneaux en place'**
+  String get wPanneaux;
+
+  /// No description provided for @wEclairage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Éclairage du passage'**
+  String get wEclairage;
+
+  /// No description provided for @takePhoto.
+  ///
+  /// In fr, this message translates to:
+  /// **'Prendre la photo'**
+  String get takePhoto;
+
+  /// No description provided for @sendProof.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer la preuve'**
+  String get sendProof;
+
+  /// No description provided for @noProofs.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune preuve demandée.'**
+  String get noProofs;
 }
 
 class _AppLocalizationsDelegate

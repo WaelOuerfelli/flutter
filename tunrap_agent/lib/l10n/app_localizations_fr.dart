@@ -312,4 +312,52 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get kindProof => 'Preuve de travaux';
+
+  @override
+  String get worksTitle => 'Travaux';
+
+  @override
+  String get proofTitle => 'Preuve de travaux';
+
+  @override
+  String get proofRequestedBy => 'Demandée par le gouverneur · suivi M6';
+
+  @override
+  String get toVerifyBadge => 'À vérifier';
+
+  @override
+  String get readyBadge => 'Prête à envoyer';
+
+  @override
+  String get sentBadge => 'Envoyée';
+
+  @override
+  String get beforeCaption => 'AVANT · 2022';
+
+  @override
+  String get afterCaption => 'APRÈS · photo du jour';
+
+  @override
+  String get conformityLabel => 'CONFORMITÉ';
+
+  @override
+  String get wPlateau => 'Hauteur du plateau conforme';
+
+  @override
+  String get wMarquage => 'Marquage blanc visible';
+
+  @override
+  String get wPanneaux => 'Panneaux en place';
+
+  @override
+  String get wEclairage => 'Éclairage du passage';
+
+  @override
+  String get takePhoto => 'Prendre la photo';
+
+  @override
+  String get sendProof => 'Envoyer la preuve';
+
+  @override
+  String get noProofs => 'Aucune preuve demandée.';
 }
