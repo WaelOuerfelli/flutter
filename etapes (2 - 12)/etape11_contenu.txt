@@ -1,0 +1,257 @@
+﻿# ETAPE 11 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_11_ia_tflite
+
+
+========== \README.md ==========
+# Ã‰tape 11 â€“ Brancher le vrai modÃ¨le (TensorFlow Lite) â€“ BF05
+
+**Objectif** : remplacer `MockDetector` par `TfliteDetector`, qui lit le flux de la camÃ©ra, exÃ©cute le modÃ¨le livrÃ© par le **Lot 5** et Ã©met les mÃªmes `DetectedDefect`. L'Ã©cran A4 **ne change pas**.
+
+## 1. Contrat Ã  valider avec le Lot 5 (avant d'Ã©crire une ligne)
+
+| Point | HypothÃ¨se du code fourni | Ã€ confirmer |
+|---|---|---|
+| Fichier | `assets/models/defects.tflite` | oui |
+| EntrÃ©e | 1 Ã— 320 Ã— 320 Ã— 3, float32, RGB, valeurs 0..1 | taille, normalisation |
+| Sortie | `[1, 4 + nc, N]` (style YOLOv8 exportÃ©) : cx, cy, w, h puis scores par classe | forme exacte |
+| BoÃ®tes | normalisÃ©es 0..1 (sinon en pixels : le code dÃ©tecte et divise) | oui |
+| Classes | dans l'ordre de `AnomalyType` : fishtail, unconnectedRail, obstacle5m, unpavedShoulder, longCrossing, leftTurnFromRight | ordre des 6 classes |
+| Seuil | 0,5 | Ã  rÃ©gler avec les mesures de prÃ©cision |
+
+**Si le Lot 5 livre un autre format, seules `_toInput` et `_decode` changent.**
+
+## 2. Ã€ faire
+
+1. DÃ©pendance : `flutter pub add tflite_flutter`.
+2. Place le modÃ¨le dans `assets/models/defects.tflite`, et dÃ©clare dans `pubspec.yaml` :
+   ```yaml
+   flutter:
+     assets:
+       - assets/models/
+   ```
+3. Copie ce dossier dans le projet (il **remplace** `detector_provider.dart`).
+4. Lance avec le vrai modÃ¨le :
+   ```bash
+   flutter run --dart-define=REAL_MODEL=true
+   ```
+   Sans cette option, le mock reste actif (pratique pour continuer Ã  dÃ©velopper).
+
+## 3. Validation
+
+- Sur un **tÃ©lÃ©phone Android rÃ©el** : pointe la camÃ©ra vers une image/vidÃ©o d'un dÃ©faut ; la carte de dÃ©tection apparaÃ®t avec le bon type.
+- Une dÃ©tection n'apparaÃ®t pas plus d'une fois par dÃ©faut (anti-doublon de l'Ã©tape 6).
+- Rejeter / confirmer fonctionne comme avant, et le relevÃ© continue de s'enregistrer.
+- Le tÃ©lÃ©phone ne surchauffe pas et l'aperÃ§u reste fluide (le code limite l'analyse Ã  ~3 images par seconde).
+
+## 4. Risques Ã  tester tout de suite
+
+1. **Flux d'images + enregistrement vidÃ©o en mÃªme temps** : selon le tÃ©lÃ©phone, le plugin `camera` peut ne pas supporter les deux simultanÃ©ment. Teste dÃ¨s le premier jour. Plan B : enregistrer sans flux, puis analyser la vidÃ©o au bureau (moins Â« temps rÃ©el Â», mais conforme au principe Â« l'IA propose, l'humain dÃ©cide Â»).
+2. **Orientation** : le code suppose un capteur orientÃ© Ã  90Â° (cas courant des tÃ©lÃ©phones Android). VÃ©rifie que le cadre rouge tombe bien sur le dÃ©faut.
+3. **Android uniquement** : la conversion YUV420 â†’ RGB est Ã©crite pour Android. L'iOS (BGRA) n'est pas gÃ©rÃ©.
+4. **Performance** : si c'est lent, utilise `IsolateInterpreter` de `tflite_flutter` pour sortir l'infÃ©rence du thread principal.
+
+
+
+
+
+========== \lib\features\survey\detector_provider.dart ==========
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'detector.dart';
+import 'tflite_detector.dart';
+
+/// `flutter run --dart-define=REAL_MODEL=true` pour utiliser le vrai modÃ¨le.
+const _useRealModel = bool.fromEnvironment('REAL_MODEL');
+
+final detectorProvider = Provider<DefectDetector>((ref) {
+  final DefectDetector d = _useRealModel ? TfliteDetector() : MockDetector();
+  ref.onDispose(d.stop);
+  return d;
+});
+
+
+
+========== \lib\features\survey\tflite_detector.dart ==========
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' show Rect;
+import 'package:camera/camera.dart';
+import 'package:tflite_flutter/tflite_flutter.dart';
+import '../../core/domain/anomaly_type.dart';
+import 'detector.dart';
+
+/// DÃ©tecteur rÃ©el : flux camÃ©ra -> modÃ¨le TFLite (Lot 5) -> DetectedDefect.
+/// HypothÃ¨ses de format : voir README de l'Ã©tape 11.
+class TfliteDetector implements DefectDetector {
+  TfliteDetector({
+    this.modelAsset = 'assets/models/defects.tflite',
+    this.inputSize = 320,
+    this.threshold = 0.5,
+  });
+
+  final String modelAsset;
+  final int inputSize;
+  final double threshold;
+
+  Interpreter? _interp;
+  List<int> _outShape = const [];
+  CameraController? _cam;
+  final _out = StreamController<DetectedDefect>.broadcast();
+  bool _busy = false;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  Stream<DetectedDefect> get stream => _out.stream;
+
+  @override
+  Future<void> start(CameraController? camera) async {
+    _interp ??= await Interpreter.fromAsset(
+      modelAsset,
+      options: InterpreterOptions()..threads = 2,
+    );
+    _outShape = _interp!.getOutputTensor(0).shape; // [1, 4 + nc, N]
+    _cam = camera;
+    await camera?.startImageStream(_onFrame);
+  }
+
+  @override
+  Future<void> stop() async {
+    final cam = _cam;
+    _cam = null;
+    if (cam != null && cam.value.isStreamingImages) {
+      await cam.stopImageStream();
+    }
+  }
+
+  Future<void> _onFrame(CameraImage img) async {
+    final now = DateTime.now();
+    if (_busy || now.difference(_last).inMilliseconds < 300) return; // ~3 images/s
+    _busy = true;
+    _last = now;
+    try {
+      final input = _toInput(img);
+      final channels = _outShape[1], n = _outShape[2];
+      final output = List.generate(
+          1, (_) => List.generate(channels, (_) => List.filled(n, 0.0)));
+      _interp!.run(input.reshape([1, inputSize, inputSize, 3]), output);
+      final best = _decode(output[0], channels - 4, n);
+      if (best != null) _out.add(best);
+    } catch (_) {
+      // une image ratÃ©e n'est pas grave : on passe Ã  la suivante
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// YUV420 (Android, capteur Ã  90Â°) -> image droite redimensionnÃ©e, RGB float32 0..1.
+  Float32List _toInput(CameraImage img) {
+    final size = inputSize;
+    final out = Float32List(size * size * 3);
+    final yP = img.planes[0], uP = img.planes[1], vP = img.planes[2];
+    final wR = img.width, hR = img.height; // image brute (paysage)
+    final uvStride = uP.bytesPerRow;
+    final uvPix = uP.bytesPerPixel ?? 1;
+    var k = 0;
+    for (var oy = 0; oy < size; oy++) {
+      final yu = oy * wR ~/ size; // hauteur de l'image droite = wR
+      for (var ox = 0; ox < size; ox++) {
+        final xu = ox * hR ~/ size; // largeur de l'image droite = hR
+        final xr = yu; // rotation de 90Â° vers l'image brute
+        final yr = hR - 1 - xu;
+        final yv = yP.bytes[yr * yP.bytesPerRow + xr];
+        final uvIdx = (yr ~/ 2) * uvStride + (xr ~/ 2) * uvPix;
+        final u = uP.bytes[uvIdx] - 128;
+        final v = vP.bytes[uvIdx] - 128;
+        out[k++] = (yv + 1.402 * v).clamp(0, 255) / 255;
+        out[k++] = (yv - 0.344136 * u - 0.714136 * v).clamp(0, 255) / 255;
+        out[k++] = (yv + 1.772 * u).clamp(0, 255) / 255;
+      }
+    }
+    return out;
+  }
+
+  /// Garde la meilleure dÃ©tection de l'image (l'UI traite un dÃ©faut Ã  la fois).
+  DetectedDefect? _decode(List<List<double>> o, int nc, int n) {
+    double bestScore = threshold;
+    int bestI = -1, bestC = -1;
+    for (var i = 0; i < n; i++) {
+      for (var c = 0; c < nc; c++) {
+        final s = o[4 + c][i];
+        if (s > bestScore) {
+          bestScore = s;
+          bestI = i;
+          bestC = c;
+        }
+      }
+    }
+    if (bestI < 0 || bestC >= AnomalyType.values.length) return null;
+
+    var cx = o[0][bestI], cy = o[1][bestI], w = o[2][bestI], h = o[3][bestI];
+    if (cx > 1.5 || cy > 1.5) {
+      // boÃ®tes en pixels -> normalisation
+      cx /= inputSize;
+      cy /= inputSize;
+      w /= inputSize;
+      h /= inputSize;
+    }
+    return DetectedDefect(
+      type: AnomalyType.values[bestC],
+      confidence: bestScore,
+      box: Rect.fromLTWH(
+        (cx - w / 2).clamp(0.0, 1.0),
+        (cy - h / 2).clamp(0.0, 1.0),
+        w.clamp(0.0, 1.0),
+        h.clamp(0.0, 1.0),
+      ),
+    );
+  }
+}
+
+
+
+========== \README.md ==========
+# Ã‰tape 11 â€“ Brancher le vrai modÃ¨le (TensorFlow Lite) â€“ BF05
+
+**Objectif** : remplacer `MockDetector` par `TfliteDetector`, qui lit le flux de la camÃ©ra, exÃ©cute le modÃ¨le livrÃ© par le **Lot 5** et Ã©met les mÃªmes `DetectedDefect`. L'Ã©cran A4 **ne change pas**.
+
+## 1. Contrat Ã  valider avec le Lot 5 (avant d'Ã©crire une ligne)
+
+| Point | HypothÃ¨se du code fourni | Ã€ confirmer |
+|---|---|---|
+| Fichier | `assets/models/defects.tflite` | oui |
+| EntrÃ©e | 1 Ã— 320 Ã— 320 Ã— 3, float32, RGB, valeurs 0..1 | taille, normalisation |
+| Sortie | `[1, 4 + nc, N]` (style YOLOv8 exportÃ©) : cx, cy, w, h puis scores par classe | forme exacte |
+| BoÃ®tes | normalisÃ©es 0..1 (sinon en pixels : le code dÃ©tecte et divise) | oui |
+| Classes | dans l'ordre de `AnomalyType` : fishtail, unconnectedRail, obstacle5m, unpavedShoulder, longCrossing, leftTurnFromRight | ordre des 6 classes |
+| Seuil | 0,5 | Ã  rÃ©gler avec les mesures de prÃ©cision |
+
+**Si le Lot 5 livre un autre format, seules `_toInput` et `_decode` changent.**
+
+## 2. Ã€ faire
+
+1. DÃ©pendance : `flutter pub add tflite_flutter`.
+2. Place le modÃ¨le dans `assets/models/defects.tflite`, et dÃ©clare dans `pubspec.yaml` :
+   ```yaml
+   flutter:
+     assets:
+       - assets/models/
+   ```
+3. Copie ce dossier dans le projet (il **remplace** `detector_provider.dart`).
+4. Lance avec le vrai modÃ¨le :
+   ```bash
+   flutter run --dart-define=REAL_MODEL=true
+   ```
+   Sans cette option, le mock reste actif (pratique pour continuer Ã  dÃ©velopper).
+
+## 3. Validation
+
+- Sur un **tÃ©lÃ©phone Android rÃ©el** : pointe la camÃ©ra vers une image/vidÃ©o d'un dÃ©faut ; la carte de dÃ©tection apparaÃ®t avec le bon type.
+- Une dÃ©tection n'apparaÃ®t pas plus d'une fois par dÃ©faut (anti-doublon de l'Ã©tape 6).
+- Rejeter / confirmer fonctionne comme avant, et le relevÃ© continue de s'enregistrer.
+- Le tÃ©lÃ©phone ne surchauffe pas et l'aperÃ§u reste fluide (le code limite l'analyse Ã  ~3 images par seconde).
+
+## 4. Risques Ã  tester tout de suite
+
+1. **Flux d'images + enregistrement vidÃ©o en mÃªme temps** : selon le tÃ©lÃ©phone, le plugin `camera` peut ne pas supporter les deux simultanÃ©ment. Teste dÃ¨s le premier jour. Plan B : enregistrer sans flux, puis analyser la vidÃ©o au bureau (moins Â« temps rÃ©el Â», mais conforme au principe Â« l'IA propose, l'humain dÃ©cide Â»).
+2. **Orientation** : le code suppose un capteur orientÃ© Ã  90Â° (cas courant des tÃ©lÃ©phones Android). VÃ©rifie que le cadre rouge tombe bien sur le dÃ©faut.
+3. **Android uniquement** : la conversion YUV420 â†’ RGB est Ã©crite pour Android. L'iOS (BGRA) n'est pas gÃ©rÃ©.
+4. **Performance** : si c'est lent, utilise `IsolateInterpreter` de `tflite_flutter` pour sortir l'infÃ©rence du thread principal.
+
