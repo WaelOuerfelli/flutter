@@ -257,4 +257,59 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get invalidSpeed => 'Vitesse invalide (5 à 200 km/h)';
+
+  @override
+  String get syncTitle => 'Synchronisation';
+
+  @override
+  String get syncSubtitle => 'Envoi des relevés vers le serveur ONSR';
+
+  @override
+  String get pendingWord => 'en attente';
+
+  @override
+  String get onlineBadge => 'En ligne';
+
+  @override
+  String get toSendLabel => 'à envoyer';
+
+  @override
+  String get connLost => 'Connexion perdue';
+
+  @override
+  String get connLostMsg =>
+      'Les éléments non envoyés restent dans le téléphone : rien n\'est perdu. Réessayez dès que le réseau revient.';
+
+  @override
+  String get queueTitle => 'FILE D\'ENVOI';
+
+  @override
+  String get sentLabel => 'Envoyé';
+
+  @override
+  String get retryBtn => 'Réessayer';
+
+  @override
+  String get syncBtn => 'Synchroniser';
+
+  @override
+  String get nothingToSend => 'Rien à envoyer';
+
+  @override
+  String get lastSyncLabel => 'Dernière synchro';
+
+  @override
+  String get kindVideo => 'Vidéos géolocalisées';
+
+  @override
+  String get kindAnomalies => 'Anomalies et photos';
+
+  @override
+  String get kindRadar => 'Mesures radar';
+
+  @override
+  String get kindTrack => 'Trace GPS et détections';
+
+  @override
+  String get kindProof => 'Preuve de travaux';
 }

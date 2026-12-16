@@ -580,6 +580,114 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Vitesse invalide (5 à 200 km/h)'**
   String get invalidSpeed;
+
+  /// No description provided for @syncTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchronisation'**
+  String get syncTitle;
+
+  /// No description provided for @syncSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoi des relevés vers le serveur ONSR'**
+  String get syncSubtitle;
+
+  /// No description provided for @pendingWord.
+  ///
+  /// In fr, this message translates to:
+  /// **'en attente'**
+  String get pendingWord;
+
+  /// No description provided for @onlineBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'En ligne'**
+  String get onlineBadge;
+
+  /// No description provided for @toSendLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'à envoyer'**
+  String get toSendLabel;
+
+  /// No description provided for @connLost.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connexion perdue'**
+  String get connLost;
+
+  /// No description provided for @connLostMsg.
+  ///
+  /// In fr, this message translates to:
+  /// **'Les éléments non envoyés restent dans le téléphone : rien n\'est perdu. Réessayez dès que le réseau revient.'**
+  String get connLostMsg;
+
+  /// No description provided for @queueTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'FILE D\'ENVOI'**
+  String get queueTitle;
+
+  /// No description provided for @sentLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyé'**
+  String get sentLabel;
+
+  /// No description provided for @retryBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réessayer'**
+  String get retryBtn;
+
+  /// No description provided for @syncBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchroniser'**
+  String get syncBtn;
+
+  /// No description provided for @nothingToSend.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rien à envoyer'**
+  String get nothingToSend;
+
+  /// No description provided for @lastSyncLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Dernière synchro'**
+  String get lastSyncLabel;
+
+  /// No description provided for @kindVideo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vidéos géolocalisées'**
+  String get kindVideo;
+
+  /// No description provided for @kindAnomalies.
+  ///
+  /// In fr, this message translates to:
+  /// **'Anomalies et photos'**
+  String get kindAnomalies;
+
+  /// No description provided for @kindRadar.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mesures radar'**
+  String get kindRadar;
+
+  /// No description provided for @kindTrack.
+  ///
+  /// In fr, this message translates to:
+  /// **'Trace GPS et détections'**
+  String get kindTrack;
+
+  /// No description provided for @kindProof.
+  ///
+  /// In fr, this message translates to:
+  /// **'Preuve de travaux'**
+  String get kindProof;
 }
 
 class _AppLocalizationsDelegate

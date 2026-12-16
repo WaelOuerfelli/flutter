@@ -12,6 +12,7 @@ import '../../features/survey/anomaly_form_screen.dart';
 import '../../features/survey/anomaly_draft.dart';
 import '../../l10n/app_localizations.dart';
 import '../../features/survey/speed_screen.dart';
+import '../../features/sync/sync_screen.dart';
 
 Widget _placeholder(String name) {
   return Consumer(
@@ -72,9 +73,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [
             GoRoute(path: '/survey', builder: (context, state) => const SurveyScreen()),
           ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/sync', builder: (context, state) => _placeholder('A7 - Synchronisation (étape 9)')),
-          ]),
+          StatefulShellBranch(routes: [ GoRoute(
+                  path: '/sync',
+                  builder: (context, state) => const SyncScreen(),
+                ),]),
           StatefulShellBranch(routes: [
             GoRoute(
               path: '/works',

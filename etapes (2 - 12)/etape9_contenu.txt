@@ -1,0 +1,898 @@
+﻿# ETAPE 9 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_09_synchro_a7
+
+
+
+========== \README.md ==========
+# Ã‰tape 9 â€“ A7 Synchronisation reprenable â€“ BF08
+
+**Objectif** : au retour, envoyer au serveur les vidÃ©os, anomalies + photos, mesures radar, trace GPS et preuves de travaux. Si le rÃ©seau coupe (ex. Ã  60 %), **rien n'est perdu** et l'envoi **reprend lÃ  oÃ¹ il s'est arrÃªtÃ©**.
+
+## Ã€ faire
+
+1. DÃ©pendances (dÃ©jÃ  ajoutÃ©es normalement) :
+   ```bash
+   flutter pub add connectivity_plus flutter_secure_storage
+   ```
+2. Copie ce dossier dans le projet, puis `flutter gen-l10n` et `flutter run`.
+
+## Validation
+
+1. Fais un relevÃ© court (Ã©tape 6), ajoute une anomalie (Ã©tape 7) et une mesure radar rattachÃ©e (Ã©tape 8).
+2. Onglet **Synchro** : la file d'envoi liste vidÃ©o, anomalies et photos, radar, trace GPS, avec leur taille. L'anneau montre le pourcentage envoyÃ©.
+3. En **mode debug**, appuie sur Â« Simuler une coupure Ã  60 % Â» puis **Synchroniser** : l'envoi s'arrÃªte vers 60 %, le bandeau rouge Â« Connexion perdue Â» apparaÃ®t, l'Ã©lÃ©ment passe en Ã©chec **en gardant son avancement**.
+4. Appuie sur **RÃ©essayer** : l'envoi **reprend Ã  60 %** (pas Ã  0) et se termine ; tous les Ã©lÃ©ments passent Ã  Â« EnvoyÃ© Â» et Â« DerniÃ¨re synchro Â» s'affiche.
+5. En **mode avion**, le badge devient Â« Hors-ligne Â» et le bouton est dÃ©sactivÃ©.
+
+## Comment c'est conÃ§u
+
+- `SyncService` rassemble ce qui n'est pas encore envoyÃ© (`collect`), puis envoie Ã©lÃ©ment par Ã©lÃ©ment (`run`). L'avancement (`sentBytes`) est Ã©crit en base Ã  chaque morceau : c'est lui qui permet la reprise.
+- `SyncTransport` est une **interface**. `MockTransport` simule le rÃ©seau pendant le dÃ©veloppement. Pour le vrai serveur, voir `docs/transport_reel.md` (tus pour les vidÃ©os, REST pour le reste) : on change seulement le provider `transportProvider`.
+- Les lignes envoyÃ©es sont marquÃ©es `synced = true` (anomalies, radar, trace, dÃ©tections) ou `sent` (preuves).
+
+
+
+========== \docs\transport_reel.md ==========
+# Brancher le vrai serveur (Ã  faire avec le Lot 2)
+
+Ce document n'est **pas compilÃ©** (il est hors de `lib/`). Il dÃ©crit ce qu'il faut convenir avec le Lot 2.
+
+## Contrat Ã  valider avec le Lot 2
+
+| DonnÃ©e | MÃ©thode | Endpoint (proposition) | Corps |
+|---|---|---|---|
+| Authentification | POST | `/api/v1/auth/login` | matricule + PIN, renvoie un JWT |
+| VidÃ©o | tus (reprise) | `/files/` | mÃ©tadonnÃ©es : mission, matricule |
+| Anomalies | POST | `/api/v1/missions/{id}/anomalies` | JSON (+ photos en multipart) |
+| Mesures radar | POST | `/api/v1/missions/{id}/speeds` | JSON |
+| Trace GPS + dÃ©tections | POST | `/api/v1/missions/{id}/track` | JSON |
+| Preuve de travaux | POST | `/api/v1/works/{id}/proof` | multipart (photo + checklist) |
+
+## Esquisse de `ApiTransport` (Ã  adapter)
+
+```dart
+class ApiTransport implements SyncTransport {
+  ApiTransport({required this.baseUrl, required this.tokenProvider});
+  final String baseUrl;
+  final Future<String> Function() tokenProvider;
+
+  @override
+  Future<void> send(SyncItem item, void Function(int sent) onProgress) async {
+    final token = await tokenProvider();
+    try {
+      if (item.kind == 'video') {
+        // tus : le client crÃ©e l'envoi, mÃ©morise son URL, et en cas de coupure
+        // interroge le serveur (HEAD) pour reprendre Ã  l'offset dÃ©jÃ  reÃ§u.
+        // Package suggÃ©rÃ© : tus_client_dart (vÃ©rifie dans la doc de la version
+        // installÃ©e le nom de la classe de stockage persistant des envois).
+        // onProgress(octetsEnvoyÃ©s) Ã  chaque morceau.
+      } else {
+        // 1) construire le JSON depuis Drift selon item.kind
+        // 2) http.post(...) avec l'en-tÃªte Authorization: Bearer <token>
+        // 3) onProgress(item.totalBytes) Ã  la fin
+      }
+    } on SocketException {
+      throw const TransportException('RÃ©seau indisponible');
+    } on http.ClientException {
+      throw const TransportException('RÃ©seau indisponible');
+    }
+  }
+}
+```
+
+Puis dans `sync_providers.dart` : `transportProvider` renvoie `ApiTransport(...)` au lieu de `MockTransport()`.
+
+## Ã€ retenir
+- Toute erreur rÃ©seau doit Ãªtre convertie en `TransportException` : c'est elle qui dÃ©clenche l'Ã©tat Â« Ã©chec, reprise possible Â».
+- Le serveur doit Ãªtre **idempotent** : renvoyer deux fois la mÃªme anomalie (ex. coupure juste avant l'accusÃ©) ne doit pas crÃ©er de doublon.
+
+
+
+========== \lib\core\router\app_router.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/missions/missions_screen.dart';
+import '../../features/missions/prepare_screen.dart';
+import '../../features/survey/survey_screen.dart';
+import '../../features/survey/anomaly_form_screen.dart';
+import '../../features/survey/anomaly_draft.dart';
+import '../../features/survey/speed_screen.dart';
+import '../../features/sync/sync_screen.dart';
+import '../../features/auth/session.dart';
+import '../../l10n/app_localizations.dart';
+
+Widget _todo(String label) => Scaffold(body: Center(child: Text(label)));
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<String?>(ref.read(sessionProvider));
+  ref.listen<String?>(sessionProvider, (_, next) => session.value = next);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (context, state) {
+      final loggedIn = ref.read(sessionProvider) != null;
+      final atLogin = state.matchedLocation == '/login';
+      if (!loggedIn) return atLogin ? null : '/login';
+      if (atLogin) return '/missions';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/mission/:id/prepare', builder: (_, st) => PrepareScreen(missionId: st.pathParameters['id']!)),
+      GoRoute(path: '/anomaly', builder: (_, st) => AnomalyFormScreen(draft: st.extra! as AnomalyDraft)),
+      GoRoute(path: '/speeds', builder: (_, __) => const SpeedScreen()),
+      GoRoute(path: '/works/:id', builder: (_, st) => _todo('A8 Preuve (Ã©tape 10)')),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/missions', builder: (_, __) => const MissionsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/survey', builder: (_, __) => const SurveyScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/sync', builder: (_, __) => const SyncScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/works', builder: (_, __) => _todo('Travaux (Ã©tape 10)')),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
+          NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),
+          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(icon: const Icon(Icons.image_outlined), label: t.tabWorks),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\core\utils\format.dart ==========
+/// Taille lisible : 1,85 Go / 3,0 Mo / 2 Ko.
+String fmtBytes(int b) {
+  if (b >= 1 << 30) return '${(b / (1 << 30)).toStringAsFixed(2)} Go';
+  if (b >= 1 << 20) return '${(b / (1 << 20)).toStringAsFixed(1)} Mo';
+  if (b >= 1 << 10) return '${(b / (1 << 10)).round()} Ko';
+  return '$b o';
+}
+
+
+
+========== \lib\features\sync\mock_transport.dart ==========
+import 'dart:math';
+import '../../core/db/app_database.dart';
+import 'sync_transport.dart';
+
+/// Simule le rÃ©seau : envoi par morceaux, et une coupure possible (dÃ©mo A7).
+class MockTransport implements SyncTransport {
+  MockTransport({this.chunkDelay = const Duration(milliseconds: 120)});
+  final Duration chunkDelay;
+
+  /// Fraction (0..1) Ã  laquelle simuler UNE coupure. null = pas de coupure.
+  static double? dropAt;
+
+  @override
+  Future<void> send(SyncItem item, void Function(int sent) onProgress) async {
+    final chunk = max(1, item.totalBytes ~/ 20);
+    var sent = item.sentBytes; // reprise lÃ  oÃ¹ on s'Ã©tait arrÃªtÃ©
+    while (sent < item.totalBytes) {
+      await Future<void>.delayed(chunkDelay);
+      sent = min(item.totalBytes, sent + chunk);
+      onProgress(sent);
+      final cut = dropAt;
+      if (cut != null && sent / item.totalBytes >= cut) {
+        dropAt = null; // une seule coupure
+        throw const TransportException('Connexion perdue');
+      }
+    }
+  }
+}
+
+
+
+========== \lib\features\sync\sync_providers.dart ==========
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+import 'mock_transport.dart';
+import 'sync_service.dart';
+import 'sync_transport.dart';
+
+/// Transport utilisÃ©. Remplacer par ApiTransport quand le Lot 2 est prÃªt (voir docs/transport_reel.md).
+final transportProvider = Provider<SyncTransport>((ref) => MockTransport());
+
+final syncServiceProvider = Provider<SyncService>(
+  (ref) => SyncService(ref.watch(databaseProvider), ref.watch(transportProvider)),
+);
+
+final syncItemsProvider = StreamProvider<List<SyncItem>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.select(db.syncItems).watch();
+});
+
+/// true si un rÃ©seau est disponible (connectivity_plus >= 6 renvoie une liste).
+final onlineProvider = StreamProvider<bool>((ref) async* {
+  final c = Connectivity();
+  bool ok(List<ConnectivityResult> r) => !r.contains(ConnectivityResult.none);
+  yield ok(await c.checkConnectivity());
+  yield* c.onConnectivityChanged.map(ok);
+});
+
+const kLastSyncKey = 'last_sync';
+
+final lastSyncProvider = FutureProvider<DateTime?>((ref) async {
+  final s = await const FlutterSecureStorage().read(key: kLastSyncKey);
+  return s == null ? null : DateTime.tryParse(s);
+});
+
+
+
+========== \lib\features\sync\sync_screen.dart ==========
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:intl/intl.dart';
+import '../../core/db/app_database.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
+import '../../l10n/app_localizations.dart';
+import 'mock_transport.dart';
+import 'sync_providers.dart';
+
+class SyncScreen extends ConsumerStatefulWidget {
+  const SyncScreen({super.key});
+
+  @override
+  ConsumerState<SyncScreen> createState() => _SyncScreenState();
+}
+
+class _SyncScreenState extends ConsumerState<SyncScreen> {
+  bool _running = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // RafraÃ®chit la file d'envoi rÃ©guliÃ¨rement (nouvelles anomalies, vidÃ©os...).
+    Future.microtask(() => ref.read(syncServiceProvider).collect());
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!_running) ref.read(syncServiceProvider).collect();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    setState(() => _running = true);
+    final ok = await ref.read(syncServiceProvider).run();
+    if (ok) {
+      await const FlutterSecureStorage()
+          .write(key: kLastSyncKey, value: DateTime.now().toIso8601String());
+      ref.invalidate(lastSyncProvider);
+    }
+    if (mounted) setState(() => _running = false);
+  }
+
+  String _kindLabel(AppLocalizations t, String kind) => switch (kind) {
+        'video' => t.kindVideo,
+        'anomalies' => t.kindAnomalies,
+        'radar' => t.kindRadar,
+        'track' => t.kindTrack,
+        'proof' => t.kindProof,
+        _ => kind,
+      };
+
+  IconData _kindIcon(String kind) => switch (kind) {
+        'video' => Icons.videocam_outlined,
+        'anomalies' => Icons.report_gmailerrorred_outlined,
+        'radar' => Icons.speed,
+        'track' => Icons.route_outlined,
+        'proof' => Icons.fact_check_outlined,
+        _ => Icons.upload_file,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    final items = ref.watch(syncItemsProvider).value ?? const <SyncItem>[];
+    final online = ref.watch(onlineProvider).value ?? true;
+    final last = ref.watch(lastSyncProvider).value;
+
+    final total = items.fold<int>(0, (s, i) => s + i.totalBytes);
+    final sent = items.fold<int>(
+        0, (s, i) => s + (i.status == 'sent' ? i.totalBytes : i.sentBytes));
+    final pct = total == 0 ? 1.0 : sent / total;
+    final anyFailed = items.any((i) => i.status == 'failed');
+    final pendingItems = items.where((i) => i.status != 'sent').length;
+    final shown = ([...items]..sort((a, b) => b.id.compareTo(a.id))).take(12);
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(t.syncTitle,
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+          Text(t.syncSubtitle,
+              style: const TextStyle(color: Colors.black54, fontSize: 13)),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 96,
+                    height: 96,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 96,
+                          height: 96,
+                          child: CircularProgressIndicator(
+                            value: pct,
+                            strokeWidth: 8,
+                            color: anyFailed ? Colors.red : AppColors.indigo,
+                            backgroundColor: AppColors.border,
+                          ),
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('${(pct * 100).round()}%',
+                                style: const TextStyle(
+                                    fontSize: 20, fontWeight: FontWeight.w700)),
+                            Text(t.pendingWord,
+                                style: const TextStyle(
+                                    fontSize: 10, color: Colors.black54)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (online ? Colors.green : Colors.orange)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                              online ? t.onlineBadge : t.offlineBadge,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  color: online ? Colors.green : Colors.orange)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text('${fmtBytes(total - sent)} ${t.toSendLabel}',
+                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if (last != null)
+                          Text(
+                            '${t.lastSyncLabel} : ${DateFormat.Hm().format(last)}',
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.black54),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (anyFailed)
+            Container(
+              margin: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEBEE),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: Colors.red),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${t.connLost} Â· ${(pct * 100).round()}%',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600, color: Colors.red)),
+                        Text(t.connLostMsg,
+                            style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 16),
+          Text(t.queueTitle,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black54)),
+          const SizedBox(height: 6),
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(child: Text(t.nothingToSend)),
+            ),
+          for (final i in shown)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(_kindIcon(i.kind), color: AppColors.indigo),
+                title: Text(_kindLabel(t, i.kind)),
+                subtitle: i.detail.isEmpty
+                    ? null
+                    : Text(i.detail,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: i.status == 'sent'
+                    ? Text(t.sentLabel,
+                        style: const TextStyle(color: Colors.green, fontSize: 12))
+                    : Text(
+                        '${fmtBytes(i.totalBytes)}${i.sentBytes > 0 ? ' Â· ${(i.sentBytes * 100 ~/ i.totalBytes)}%' : ''}',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: i.status == 'failed'
+                                ? Colors.red
+                                : Colors.black54)),
+              ),
+            ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: (online && !_running && pendingItems > 0) ? _run : null,
+            icon: _running
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.sync),
+            label: Text(anyFailed ? t.retryBtn : t.syncBtn),
+          ),
+          if (kDebugMode)
+            TextButton(
+              onPressed: () => MockTransport.dropAt = 0.6,
+              child: const Text('DEBUG Â· Simuler une coupure Ã  60 %'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\features\sync\sync_service.dart ==========
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:drift/drift.dart';
+import '../../core/db/app_database.dart';
+import 'sync_transport.dart';
+
+class SyncService {
+  SyncService(this._db, this._transport);
+  final AppDatabase _db;
+  final SyncTransport _transport;
+
+  /// Met Ã  jour la file d'envoi avec ce qui n'est pas encore synchronisÃ©.
+  Future<void> collect() async {
+    final missions = await _db.select(_db.missions).get();
+    for (final m in missions) {
+      // Anomalies + photos
+      final anos = await (_db.select(_db.anomalies)
+            ..where((a) => a.missionId.equals(m.id) & a.synced.equals(false)))
+          .get();
+      if (anos.isNotEmpty) {
+        var bytes = anos.length * 400; // estimation du JSON
+        var photos = 0;
+        for (final a in anos) {
+          for (final path in (jsonDecode(a.photosJson) as List).cast<String>()) {
+            final f = File(path);
+            if (await f.exists()) {
+              bytes += await f.length();
+              photos++;
+            }
+          }
+        }
+        await _upsert(m.id, 'anomalies', bytes, '${anos.length} anomalies Â· $photos photos');
+      }
+
+      // Mesures radar rattachÃ©es
+      final speeds = await (_db.select(_db.speedMeasures)
+            ..where((s) =>
+                s.missionId.equals(m.id) &
+                s.attached.equals(true) &
+                s.synced.equals(false)))
+          .get();
+      if (speeds.isNotEmpty) {
+        await _upsert(m.id, 'radar', speeds.length * 48, '${speeds.length} vÃ©hicules');
+      }
+
+      // Trace GPS + dÃ©tections IA (confirmÃ©es et rejetÃ©es : sert Ã  amÃ©liorer le modÃ¨le)
+      final gps = await (_db.select(_db.gpsPoints)
+            ..where((g) => g.missionId.equals(m.id) & g.synced.equals(false)))
+          .get();
+      final dets = await (_db.select(_db.detections)
+            ..where((d) => d.missionId.equals(m.id) & d.synced.equals(false)))
+          .get();
+      if (gps.isNotEmpty || dets.isNotEmpty) {
+        await _upsert(m.id, 'track', gps.length * 40 + dets.length * 120,
+            '${gps.length} points Â· ${dets.length} dÃ©tections');
+      }
+    }
+
+    // Preuves de travaux prÃªtes Ã  l'envoi (Ã©tape 10) : missionId = id de la preuve
+    final proofs = await (_db.select(_db.workProofs)
+          ..where((w) => w.status.equals('ready')))
+        .get();
+    for (final w in proofs) {
+      var bytes = 2000;
+      final path = w.afterPhotoPath;
+      if (path != null && await File(path).exists()) {
+        bytes += await File(path).length();
+      }
+      await _upsert(w.id, 'proof', bytes, w.title);
+    }
+  }
+
+  Future<void> _upsert(String refId, String kind, int bytes, String detail) async {
+    final existing = await (_db.select(_db.syncItems)
+          ..where((s) =>
+              s.missionId.equals(refId) &
+              s.kind.equals(kind) &
+              s.status.isNotValue('sent')))
+        .getSingleOrNull();
+    if (existing == null) {
+      await _db.into(_db.syncItems).insert(SyncItemsCompanion.insert(
+            missionId: refId,
+            kind: kind,
+            totalBytes: bytes,
+            detail: Value(detail),
+          ));
+    } else {
+      // Si le contenu a changÃ©, on repart de zÃ©ro pour cet Ã©lÃ©ment.
+      await _patch(
+        existing.id,
+        SyncItemsCompanion(
+          totalBytes: Value(bytes),
+          detail: Value(detail),
+          sentBytes: existing.totalBytes == bytes ? const Value.absent() : const Value(0),
+        ),
+      );
+    }
+  }
+
+  Future<void> _patch(int id, SyncItemsCompanion c) =>
+      (_db.update(_db.syncItems)..where((s) => s.id.equals(id))).write(c);
+
+  /// Envoie tous les Ã©lÃ©ments en attente. true si tout est envoyÃ©, false si coupure.
+  Future<bool> run() async {
+    await collect();
+    final items = await (_db.select(_db.syncItems)
+          ..where((s) => s.status.isNotValue('sent'))
+          ..orderBy([(s) => OrderingTerm.asc(s.id)]))
+        .get();
+
+    for (final it in items) {
+      await _patch(it.id, const SyncItemsCompanion(status: Value('sending')));
+      try {
+        await _transport.send(
+          it,
+          (sent) => unawaited(_patch(it.id, SyncItemsCompanion(sentBytes: Value(sent)))),
+        );
+        await _patch(
+          it.id,
+          SyncItemsCompanion(status: const Value('sent'), sentBytes: Value(it.totalBytes)),
+        );
+        await _markRowsSynced(it);
+      } on TransportException {
+        // Coupure : on garde sentBytes pour reprendre plus tard.
+        await _patch(it.id, const SyncItemsCompanion(status: Value('failed')));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _markRowsSynced(SyncItem it) async {
+    switch (it.kind) {
+      case 'anomalies':
+        await (_db.update(_db.anomalies)
+              ..where((a) => a.missionId.equals(it.missionId) & a.synced.equals(false)))
+            .write(const AnomaliesCompanion(synced: Value(true)));
+      case 'radar':
+        await (_db.update(_db.speedMeasures)
+              ..where((s) =>
+                  s.missionId.equals(it.missionId) &
+                  s.attached.equals(true) &
+                  s.synced.equals(false)))
+            .write(const SpeedMeasuresCompanion(synced: Value(true)));
+      case 'track':
+        await (_db.update(_db.gpsPoints)
+              ..where((g) => g.missionId.equals(it.missionId) & g.synced.equals(false)))
+            .write(const GpsPointsCompanion(synced: Value(true)));
+        await (_db.update(_db.detections)
+              ..where((d) => d.missionId.equals(it.missionId) & d.synced.equals(false)))
+            .write(const DetectionsCompanion(synced: Value(true)));
+      case 'proof':
+        await (_db.update(_db.workProofs)..where((w) => w.id.equals(it.missionId)))
+            .write(const WorkProofsCompanion(status: Value('sent')));
+      default:
+        break; // 'video' : rien d'autre Ã  marquer
+    }
+  }
+}
+
+
+
+========== \lib\features\sync\sync_transport.dart ==========
+import '../../core/db/app_database.dart';
+
+/// Erreur rÃ©seau : l'Ã©lÃ©ment passe en Â« Ã©chec Â» et pourra Ãªtre repris.
+class TransportException implements Exception {
+  const TransportException(this.message);
+  final String message;
+  @override
+  String toString() => 'TransportException: $message';
+}
+
+/// Contrat d'envoi. `MockTransport` (dev) ou un transport rÃ©el (Lot 2).
+abstract class SyncTransport {
+  /// Envoie [item] Ã  partir de `item.sentBytes` (reprise) et appelle
+  /// [onProgress] avec le total d'octets envoyÃ©s. LÃ¨ve [TransportException] si le rÃ©seau coupe.
+  Future<void> send(SyncItem item, void Function(int sent) onProgress);
+}
+
+
+
+========== \lib\l10n\app_ar.arb ==========
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Ø§Ù„Ù…Ù‡Ø§Ù…",
+  "tabSurvey": "Ø§Ù„Ù…Ø³Ø­",
+  "tabSync": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "tabWorks": "Ø§Ù„Ø£Ø´ØºØ§Ù„",
+  "login": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„",
+  "badge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„",
+  "pin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ",
+  "myMissions": "Ù…Ù‡Ø§Ù…ÙŠ",
+  "loginTitle": "Ø·Ø±Ù‚ Ø£ÙƒØ«Ø± Ø£Ù…Ø§Ù†Ù‹Ø§ØŒ ØªÙÙ…Ø³Ø­ Ø¨Ù„Ù…Ø³Ø© ÙˆØ§Ø­Ø¯Ø©.",
+  "loginSubtitle": "TunRAP Lite Â· ØªØ·Ø¨ÙŠÙ‚ Ø¹ÙˆÙ† Ø§Ù„Ù…ÙŠØ¯Ø§Ù† â€“ Ø§Ù„Ù…Ø±ØµØ¯ Ø§Ù„ÙˆØ·Ù†ÙŠ Ù„Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±",
+  "offlineNote": "Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø²: Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ù…ÙƒÙ† Ø¯ÙˆÙ† Ø´Ø¨ÙƒØ©",
+  "errBadge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ",
+  "errPin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­",
+  "logout": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬",
+  "missionsToday": "Ù…Ù‡Ø§Ù… Ø§Ù„ÙŠÙˆÙ…",
+  "statusInProgress": "Ø¬Ø§Ø±ÙŠØ©",
+  "statusToDo": "Ù„Ù„Ù…Ø³Ø­",
+  "statusDone": "Ù…Ù†ØªÙ‡ÙŠØ©",
+  "statKm": "ÙƒÙ… Ù…Ù…Ø³ÙˆØ­Ø©",
+  "statAnomalies": "Ø¹ÙŠÙˆØ¨",
+  "statMissions": "Ù…Ù‡Ø§Ù…",
+  "startSurveyBtn": "Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø³Ø­",
+  "segmentsWord": "Ù…Ù‚Ø§Ø·Ø¹",
+  "toSurveyKm": "Ù„Ù„Ù…Ø³Ø­",
+  "speedLimitLabel": "Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ù‚ØµÙˆÙ‰",
+  "offlineReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© Ø¬Ø§Ù‡Ø²Ø© Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "offlineNotReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© ØºÙŠØ± Ù…Ø­Ù…Ù‘Ù„Ø©",
+  "offlineHint": "Ø§Ù„Ø®Ø±Ø§Ø¦Ø· ÙˆØ§Ù„Ù…Ù‚Ø§Ø·Ø¹ ÙˆØ§Ù„Ù‚ÙŠØ§Ø³Ø§Øª",
+  "downloadMission": "ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ù‡Ù…Ø©",
+  "downloading": "Ø¬Ø§Ø±Ù ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø®Ø±Ø§Ø¦Ø·â€¦",
+  "downloadFailed": "ÙØ´Ù„ Ø§Ù„ØªØ­Ù…ÙŠÙ„ (Ø§Ù„Ø´Ø¨ÙƒØ©ØŸ)",
+  "checklistTitle": "Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ØªØ­Ù‚Ù‚ Ù‚Ø¨Ù„ Ø§Ù„Ø§Ù†Ø·Ù„Ø§Ù‚",
+  "chk1": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ù…Ø«Ø¨ØªØ© ÙˆÙ†Ù…ÙˆØ°Ø¬ Ø§Ù„ÙƒØ´Ù Ù…Ø¹Ø§ÙŠØ±",
+  "chk2": "Ø¨Ø·Ø§Ù‚Ø§Øª Ø§Ù„Ø°Ø§ÙƒØ±Ø© ÙØ§Ø±ØºØ©",
+  "chk3": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø± ÙˆØ§Ù„Ø£Ø¹ÙˆØ§Ù† Ø­Ø§Ø¶Ø±ÙˆÙ†",
+  "chk4": "Ø§Ù„Ø³ØªØ±Ø§Øª ÙˆØ§Ù„Ù…Ø¹Ø¯Ø§Øª",
+  "chk5": "Ø¨Ø·Ø§Ø±ÙŠØ© Ø§Ù„Ù‡Ø§ØªÙ Ø£ÙƒØ«Ø± Ù…Ù† 80%",
+  "startLabel": "Ø§Ø¨Ø¯Ø£",
+  "checkedLabel": "ØªÙ… Ø§Ù„ØªØ­Ù‚Ù‚",
+  "aiVision": "Ø§Ù„Ø±Ø¤ÙŠØ© Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØ©",
+  "offlineBadge": "Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "anomaliesFound": "Ø§Ù„Ø¹ÙŠÙˆØ¨ Ø§Ù„Ù…Ø³Ø¬Ù„Ø©",
+  "aiHint": "Ù…ÙƒØªØ´ÙØ© Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ ÙˆÙ…ØµØ§Ø¯Ù‚ Ø¹Ù„ÙŠÙ‡Ø§ Ù…Ù† Ø§Ù„Ø¹ÙˆÙ†",
+  "vehicleLabel": "Ø§Ù„Ù…Ø±ÙƒØ¨Ø©",
+  "limitLabel": "Ø§Ù„Ø­Ø¯",
+  "noActiveMission": "Ø§Ø®ØªØ± Ù…Ù‡Ù…Ø© ÙˆØ¬Ù‡Ù‘Ø²Ù‡Ø§ Ù…Ù† ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ù…Ù‡Ø§Ù….",
+  "confirmBtn": "ØªØ£ÙƒÙŠØ¯",
+  "rejectBtn": "Ø±ÙØ¶",
+  "radarLabel": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø±",
+  "vehiclesWord": "Ù…Ø±ÙƒØ¨Ø§Øª",
+  "locationDenied": "ØªÙ… Ø±ÙØ¶ Ø¥Ø°Ù† Ø§Ù„Ù…ÙˆÙ‚Ø¹.",
+  "cameraError": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ ØºÙŠØ± Ù…ØªØ§Ø­Ø©",
+  "videoSaved": "ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø¹Ù„Ù‰ Ø§Ù„Ù‡Ø§ØªÙ",
+  "anomalyTitle": "Ø¨Ø·Ø§Ù‚Ø© Ø§Ù„Ø¹ÙŠØ¨",
+  "savedOfflineHint": "Ù…Ø­ÙÙˆØ¸ Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "typeLabel": "Ù†ÙˆØ¹ Ø§Ù„Ø¹ÙŠØ¨",
+  "sideLabel": "Ø¬Ù‡Ø© Ø§Ù„Ø·Ø±ÙŠÙ‚",
+  "sideRight": "ÙŠÙ…ÙŠÙ†",
+  "sideLeft": "ÙŠØ³Ø§Ø±",
+  "sideMedian": "Ø§Ù„Ø­Ø§Ø¬Ø² Ø§Ù„ÙˆØ³Ø·ÙŠ",
+  "severityLabel": "Ø§Ù„Ø®Ø·ÙˆØ±Ø© Ø§Ù„Ù…Ù‚Ø¯Ù‘Ø±Ø©",
+  "sevLow": "Ø¶Ø¹ÙŠÙØ©",
+  "sevMedium": "Ù…ØªÙˆØ³Ø·Ø©",
+  "sevHigh": "Ø¹Ø§Ù„ÙŠØ©",
+  "commentLabel": "ØªØ¹Ù„ÙŠÙ‚",
+  "addPhoto": "Ø¥Ø¶Ø§ÙØ© ØµÙˆØ±Ø©",
+  "saveAnomaly": "Ø­ÙØ¸ Ø§Ù„Ø¹ÙŠØ¨",
+  "photosWord": "Ø§Ù„ØµÙˆØ±",
+  "speedsTitle": "Ù‚ÙŠØ§Ø³Ø§Øª Ø§Ù„Ø³Ø±Ø¹Ø©",
+  "speedsSubtitle": "Ø¨Ø§Ù„ØªØ¹Ø§ÙˆÙ† Ù…Ø¹ Ø§Ù„Ø­Ø±Ø³ Ø§Ù„ÙˆØ·Ù†ÙŠ Â· Ø±Ø§Ø¯Ø§Ø±",
+  "v85Caption": "V85 Â· Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„ØªÙŠ ÙŠÙ‚Ù„ Ø¹Ù†Ù‡Ø§ 85Ùª Ù…Ù† Ø§Ù„Ù…Ø±ÙƒØ¨Ø§Øª",
+  "meanLabel": "Ø§Ù„Ù…Ø¹Ø¯Ù„",
+  "maxLabel": "Ø§Ù„Ø£Ù‚ØµÙ‰",
+  "distributionTitle": "ØªÙˆØ²ÙŠØ¹ Ø§Ù„Ø³Ø±Ø¹Ø§Øª (ÙƒÙ…/Ø³)",
+  "newMeasure": "Ù‚ÙŠØ§Ø³ Ø¬Ø¯ÙŠØ¯ (ÙƒÙ…/Ø³)",
+  "addBtn": "Ø¥Ø¶Ø§ÙØ©",
+  "attachBtn": "ØªØ£ÙƒÙŠØ¯ ÙˆØ±Ø¨Ø· Ø¨Ø§Ù„Ù…Ù‚Ø·Ø¹",
+  "invalidSpeed": "Ø³Ø±Ø¹Ø© ØºÙŠØ± ØµØ§Ù„Ø­Ø© (5 Ø¥Ù„Ù‰ 200 ÙƒÙ…/Ø³)",
+  "syncTitle": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "syncSubtitle": "Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù‚ÙŠØ§Ø³Ø§Øª Ø¥Ù„Ù‰ Ø®Ø§Ø¯Ù… Ø§Ù„Ù…Ø±ØµØ¯",
+  "pendingWord": "ÙÙŠ Ø§Ù„Ø§Ù†ØªØ¸Ø§Ø±",
+  "onlineBadge": "Ù…ØªØµÙ„",
+  "toSendLabel": "Ù„Ù„Ø¥Ø±Ø³Ø§Ù„",
+  "connLost": "Ø§Ù†Ù‚Ø·Ø¹ Ø§Ù„Ø§ØªØµØ§Ù„",
+  "connLostMsg": "Ø§Ù„Ø¹Ù†Ø§ØµØ± ØºÙŠØ± Ø§Ù„Ù…Ø±Ø³Ù„Ø© ØªØ¨Ù‚Ù‰ ÙÙŠ Ø§Ù„Ù‡Ø§ØªÙ ÙˆÙ„Ø§ Ø´ÙŠØ¡ ÙŠØ¶ÙŠØ¹. Ø£Ø¹Ø¯ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ø¹Ù†Ø¯ Ø¹ÙˆØ¯Ø© Ø§Ù„Ø´Ø¨ÙƒØ©.",
+  "queueTitle": "Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø¥Ø±Ø³Ø§Ù„",
+  "sentLabel": "ØªÙ… Ø§Ù„Ø¥Ø±Ø³Ø§Ù„",
+  "retryBtn": "Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©",
+  "syncBtn": "Ù…Ø²Ø§Ù…Ù†Ø©",
+  "nothingToSend": "Ù„Ø§ Ø´ÙŠØ¡ Ù„Ù„Ø¥Ø±Ø³Ø§Ù„",
+  "lastSyncLabel": "Ø¢Ø®Ø± Ù…Ø²Ø§Ù…Ù†Ø©",
+  "kindVideo": "ÙÙŠØ¯ÙŠÙˆÙ‡Ø§Øª Ù…ÙØ­Ø¯ÙŽÙ‘Ø¯Ø© Ø§Ù„Ù…ÙˆÙ‚Ø¹",
+  "kindAnomalies": "Ø§Ù„Ø¹ÙŠÙˆØ¨ ÙˆØ§Ù„ØµÙˆØ±",
+  "kindRadar": "Ù‚ÙŠØ§Ø³Ø§Øª Ø§Ù„Ø±Ø§Ø¯Ø§Ø±",
+  "kindTrack": "Ù…Ø³Ø§Ø± GPS ÙˆØ§Ù„ÙƒØ´ÙˆÙØ§Øª",
+  "kindProof": "Ø¥Ø«Ø¨Ø§Øª Ø§Ù„Ø£Ø´ØºØ§Ù„"
+}
+
+
+
+========== \lib\l10n\app_fr.arb ==========
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "RelevÃ©",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sÃ»res, relevÃ©es en un geste.",
+  "loginSubtitle": "TunRAP Lite Â· application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardÃ©s sur l'appareil : connexion possible sans rÃ©seau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "DÃ©connexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "Ã€ relever",
+  "statusDone": "TerminÃ©",
+  "statKm": "km relevÃ©s",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "DÃ©marrer le relevÃ©",
+  "segmentsWord": "segments",
+  "toSurveyKm": "Ã  relever",
+  "speedLimitLabel": "limite",
+  "offlineReadyTitle": "Mission prÃªte hors-ligne",
+  "offlineNotReadyTitle": "Mission non tÃ©lÃ©chargÃ©e",
+  "offlineHint": "Cartes, segments, relevÃ©s",
+  "downloadMission": "TÃ©lÃ©charger la mission",
+  "downloading": "TÃ©lÃ©chargement des cartesâ€¦",
+  "downloadFailed": "Ã‰chec du tÃ©lÃ©chargement (rÃ©seau ?)",
+  "checklistTitle": "CHECKLIST AVANT DÃ‰PART",
+  "chk1": "CamÃ©ra fixÃ©e, IA de dÃ©tection calibrÃ©e",
+  "chk2": "Cartes mÃ©moire vides",
+  "chk3": "Radar et agents prÃ©sents",
+  "chk4": "Gilets et Ã©quipements",
+  "chk5": "Batterie du tÃ©lÃ©phone > 80 %",
+  "startLabel": "DÃ©marrer",
+  "checkedLabel": "vÃ©rifiÃ©s",
+  "aiVision": "Vision IA",
+  "offlineBadge": "Hors-ligne",
+  "anomaliesFound": "Anomalies relevÃ©es",
+  "aiHint": "DÃ©tectÃ©es par l'IA, validÃ©es par l'agent",
+  "vehicleLabel": "VÃ‰HICULE",
+  "limitLabel": "LIMITE",
+  "noActiveMission": "Choisissez et prÃ©parez une mission dans l'onglet Missions.",
+  "confirmBtn": "Confirmer",
+  "rejectBtn": "Rejeter",
+  "radarLabel": "Radar",
+  "vehiclesWord": "vÃ©hicules",
+  "locationDenied": "Autorisation de localisation refusÃ©e.",
+  "cameraError": "CamÃ©ra indisponible",
+  "videoSaved": "VidÃ©o enregistrÃ©e sur le tÃ©lÃ©phone",
+  "anomalyTitle": "Fiche anomalie",
+  "savedOfflineHint": "enregistrÃ© hors-ligne",
+  "typeLabel": "TYPE D'ANOMALIE",
+  "sideLabel": "CÃ”TÃ‰ DE LA ROUTE",
+  "sideRight": "Droit",
+  "sideLeft": "Gauche",
+  "sideMedian": "Terre-plein",
+  "severityLabel": "GRAVITÃ‰ ESTIMÃ‰E",
+  "sevLow": "Faible",
+  "sevMedium": "Moyenne",
+  "sevHigh": "Ã‰levÃ©e",
+  "commentLabel": "COMMENTAIRE",
+  "addPhoto": "Ajouter une photo",
+  "saveAnomaly": "Enregistrer l'anomalie",
+  "photosWord": "PHOTOS",
+  "speedsTitle": "Mesures de vitesse",
+  "speedsSubtitle": "Avec la garde nationale Â· cinÃ©momÃ¨tre",
+  "v85Caption": "V85 Â· vitesse sous laquelle roulent 85 % des vÃ©hicules",
+  "meanLabel": "moyenne",
+  "maxLabel": "maximum",
+  "distributionTitle": "RÃ‰PARTITION DES VITESSES (KM/H)",
+  "newMeasure": "Nouvelle mesure (km/h)",
+  "addBtn": "Ajouter",
+  "attachBtn": "Valider et rattacher au segment",
+  "invalidSpeed": "Vitesse invalide (5 Ã  200 km/h)",
+  "syncTitle": "Synchronisation",
+  "syncSubtitle": "Envoi des relevÃ©s vers le serveur ONSR",
+  "pendingWord": "en attente",
+  "onlineBadge": "En ligne",
+  "toSendLabel": "Ã  envoyer",
+  "connLost": "Connexion perdue",
+  "connLostMsg": "Les Ã©lÃ©ments non envoyÃ©s restent dans le tÃ©lÃ©phone : rien n'est perdu. RÃ©essayez dÃ¨s que le rÃ©seau revient.",
+  "queueTitle": "FILE D'ENVOI",
+  "sentLabel": "EnvoyÃ©",
+  "retryBtn": "RÃ©essayer",
+  "syncBtn": "Synchroniser",
+  "nothingToSend": "Rien Ã  envoyer",
+  "lastSyncLabel": "DerniÃ¨re synchro",
+  "kindVideo": "VidÃ©os gÃ©olocalisÃ©es",
+  "kindAnomalies": "Anomalies et photos",
+  "kindRadar": "Mesures radar",
+  "kindTrack": "Trace GPS et dÃ©tections",
+  "kindProof": "Preuve de travaux"
+}
+
+
+

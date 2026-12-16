@@ -255,4 +255,59 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get invalidSpeed => 'سرعة غير صالحة (5 إلى 200 كم/س)';
+
+  @override
+  String get syncTitle => 'المزامنة';
+
+  @override
+  String get syncSubtitle => 'إرسال القياسات إلى خادم المرصد';
+
+  @override
+  String get pendingWord => 'في الانتظار';
+
+  @override
+  String get onlineBadge => 'متصل';
+
+  @override
+  String get toSendLabel => 'للإرسال';
+
+  @override
+  String get connLost => 'انقطع الاتصال';
+
+  @override
+  String get connLostMsg =>
+      'العناصر غير المرسلة تبقى في الهاتف ولا شيء يضيع. أعد المحاولة عند عودة الشبكة.';
+
+  @override
+  String get queueTitle => 'قائمة الإرسال';
+
+  @override
+  String get sentLabel => 'تم الإرسال';
+
+  @override
+  String get retryBtn => 'إعادة المحاولة';
+
+  @override
+  String get syncBtn => 'مزامنة';
+
+  @override
+  String get nothingToSend => 'لا شيء للإرسال';
+
+  @override
+  String get lastSyncLabel => 'آخر مزامنة';
+
+  @override
+  String get kindVideo => 'فيديوهات مُحدَّدة الموقع';
+
+  @override
+  String get kindAnomalies => 'العيوب والصور';
+
+  @override
+  String get kindRadar => 'قياسات الرادار';
+
+  @override
+  String get kindTrack => 'مسار GPS والكشوفات';
+
+  @override
+  String get kindProof => 'إثبات الأشغال';
 }
