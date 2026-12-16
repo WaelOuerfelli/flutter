@@ -148,6 +148,48 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Mes missions'**
   String get myMissions;
+
+  /// No description provided for @loginTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Des routes plus sûres, relevées en un geste.'**
+  String get loginTitle;
+
+  /// No description provided for @loginSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'TunRAP Lite · Application de l\'agent de terrain ONSR'**
+  String get loginSubtitle;
+
+  /// No description provided for @offlineNote.
+  ///
+  /// In fr, this message translates to:
+  /// **'Identifiants gardés sur l\'appareil : connexion possible sans réseau'**
+  String get offlineNote;
+
+  /// No description provided for @errBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Matricule inconnu'**
+  String get errBadge;
+
+  /// No description provided for @errPin.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code PIN incorrect'**
+  String get errPin;
+
+  /// No description provided for @errGeneric.
+  ///
+  /// In fr, this message translates to:
+  /// **'Une erreur est survenue. Réessayez.'**
+  String get errGeneric;
+
+  /// No description provided for @logout.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déconnexion'**
+  String get logout;
 }
 
 class _AppLocalizationsDelegate

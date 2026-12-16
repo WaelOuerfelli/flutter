@@ -35,4 +35,27 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get myMissions => 'Mes missions';
+
+  @override
+  String get loginTitle => 'Des routes plus sûres, relevées en un geste.';
+
+  @override
+  String get loginSubtitle =>
+      'TunRAP Lite · Application de l\'agent de terrain ONSR';
+
+  @override
+  String get offlineNote =>
+      'Identifiants gardés sur l\'appareil : connexion possible sans réseau';
+
+  @override
+  String get errBadge => 'Matricule inconnu';
+
+  @override
+  String get errPin => 'Code PIN incorrect';
+
+  @override
+  String get errGeneric => 'Une erreur est survenue. Réessayez.';
+
+  @override
+  String get logout => 'Déconnexion';
 }

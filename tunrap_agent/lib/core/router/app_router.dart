@@ -1,102 +1,167 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/locale/locale_provider.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/auth/session.dart';
 import '../../l10n/app_localizations.dart';
 
-final appRouter = GoRouter(
-  initialLocation: '/login',
-  routes: [
-    GoRoute(
-      path: '/login',
-      builder: (context, state) => const _LoginPlaceholder(),
-    ),
-    StatefulShellRoute.indexedStack(
-      builder: (context, state, shell) {
-        return _Shell(shell: shell);
-      },
-      branches: [
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/missions',
-              builder: (context, state) => _placeholder('A2 Missions'),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/survey',
-              builder: (context, state) => _placeholder('A4 Relevé'),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/sync',
-              builder: (context, state) => _placeholder('A7 Synchro'),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/works',
-              builder: (context, state) => _placeholder('A8 Travaux'),
-            ),
-          ],
-        ),
-      ],
-    ),
-  ],
-);
 
-Widget _placeholder(String name) {
-  return Scaffold(body: Center(child: Text(name)));
-}
 
-class _LoginPlaceholder extends ConsumerWidget {
-  const _LoginPlaceholder();
+final routerProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = ValueNotifier<int>(0);
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = AppLocalizations.of(context)!;
+  ref.listen<String?>(sessionProvider, (previous, next) {
+    refreshNotifier.value++;
+  });
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t.appTitle),
-        actions: [
-          IconButton(
-            onPressed: () {
-              ref.read(localeProvider.notifier).toggle();
-            },
-            icon: const Icon(Icons.language),
-            tooltip: 'FR / AR',
+  final router = GoRouter(
+    initialLocation: '/login',
+    refreshListenable: refreshNotifier,
+
+    redirect: (context, state) {
+      final isLoggedIn = ref.read(sessionProvider) != null;
+      final isLoginPage = state.matchedLocation == '/login';
+
+      if (!isLoggedIn && !isLoginPage) {
+        return '/login';
+      }
+
+      if (isLoggedIn && isLoginPage) {
+        return '/missions';
+      }
+
+      return null;
+    },
+
+    routes: [
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const LoginScreen(),
+      ),
+
+      GoRoute(
+        path: '/mission/:id/prepare',
+        builder: (context, state) {
+          return _placeholder('Préparation mission');
+        },
+      ),
+
+      GoRoute(
+        path: '/anomaly',
+        builder: (context, state) {
+          return _placeholder('A5 - Anomalies');
+        },
+      ),
+
+      GoRoute(
+        path: '/speeds',
+        builder: (context, state) {
+          return _placeholder('A6 - Mesures de vitesse');
+        },
+      ),
+
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) {
+          return _Shell(shell: shell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/missions',
+                builder: (context, state) {
+                  return _placeholder('A2 - Missions');
+                },
+              ),
+            ],
+          ),
+
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/survey',
+                builder: (context, state) {
+                  return _placeholder('A4 - Relevé');
+                },
+              ),
+            ],
+          ),
+
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/sync',
+                builder: (context, state) {
+                  return _placeholder('A7 - Synchronisation');
+                },
+              ),
+            ],
+          ),
+
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/works',
+                builder: (context, state) {
+                  return _placeholder('A8 - Travaux');
+                },
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) {
+                      final id = state.pathParameters['id']!;
+                      return _placeholder('Détail travaux : $id');
+                    },
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
       ),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(t.login),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () => context.go('/missions'),
-              child: Text(t.myMissions),
+    ],
+  );
+
+  ref.onDispose(() {
+    router.dispose();
+    refreshNotifier.dispose();
+  });
+
+  return router;
+});
+
+
+Widget _placeholder(String name) {
+  return Consumer(
+    builder: (context, ref, child) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('TunRAP Lite'),
+          actions: [
+            IconButton(
+              tooltip: 'Déconnexion',
+              icon: const Icon(Icons.logout),
+              onPressed: () async {
+                await ref.read(sessionProvider.notifier).signOut();
+              },
             ),
           ],
         ),
-      ),
-    );
-  }
+        body: Center(
+          child: Text(name),
+        ),
+      );
+    },
+  );
 }
 
+
 class _Shell extends StatelessWidget {
-  const _Shell({required this.shell});
+  const _Shell({
+    required this.shell,
+  });
 
   final StatefulNavigationShell shell;
 
@@ -109,7 +174,10 @@ class _Shell extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
         onDestinationSelected: (index) {
-          shell.goBranch(index, initialLocation: index == shell.currentIndex);
+          shell.goBranch(
+            index,
+            initialLocation: index == shell.currentIndex,
+          );
         },
         destinations: [
           NavigationDestination(
@@ -120,7 +188,10 @@ class _Shell extends StatelessWidget {
             icon: const Icon(Icons.videocam_outlined),
             label: t.tabSurvey,
           ),
-          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(
+            icon: const Icon(Icons.sync),
+            label: t.tabSync,
+          ),
           NavigationDestination(
             icon: const Icon(Icons.image_outlined),
             label: t.tabWorks,

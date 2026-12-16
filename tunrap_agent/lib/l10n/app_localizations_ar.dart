@@ -35,4 +35,27 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get myMissions => 'مهامي';
+
+  @override
+  String get loginTitle => 'طرق أكثر أمانًا، تُمسح بلمسة واحدة.';
+
+  @override
+  String get loginSubtitle =>
+      'TunRAP Lite · تطبيق عون الميدان – المرصد الوطني لسلامة المرور';
+
+  @override
+  String get offlineNote =>
+      'بيانات الدخول محفوظة على الجهاز: الاتصال ممكن دون شبكة';
+
+  @override
+  String get errBadge => 'رقم التسجيل غير معروف';
+
+  @override
+  String get errPin => 'الرمز السري غير صحيح';
+
+  @override
+  String get errGeneric => 'حدث خطأ. يرجى المحاولة مرة أخرى.';
+
+  @override
+  String get logout => 'تسجيل الخروج';
 }
