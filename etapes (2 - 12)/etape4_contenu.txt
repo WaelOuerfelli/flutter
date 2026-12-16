@@ -1,0 +1,494 @@
+﻿
+# ETAPE 4 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_04_missions_a2
+
+
+========== \README.md ==========
+# Ã‰tape 4 â€“ A2 Missions du jour + bascule FR/AR â€“ BF02
+
+**Objectif** : afficher les missions de l'agent avec leur avancement (lues depuis Drift, en direct), les statistiques du jour, le bouton de bascule de langue et l'accÃ¨s Ã  la prÃ©paration (A3).
+
+## Ã€ faire
+
+1. DÃ©pendances (dÃ©jÃ  ajoutÃ©es normalement) : `flutter pub add intl:any`.
+2. Copie ce dossier dans le projet (il remplace `main.dart`, `app_router.dart`, les `.arb`).
+3. `flutter gen-l10n` puis `flutter run`.
+
+## Validation
+
+- ConnectÃ©, tu vois : en-tÃªte avec matricule, date du jour (en franÃ§ais ou arabe), anneau de progression, 3 statistiques (km relevÃ©s, anomalies, missions) et 3 cartes de mission avec statut colorÃ©.
+- Le bouton `Ø¹Ø±Ø¨ÙŠ / FranÃ§ais` change la langue **sans redÃ©marrer** ; en arabe, la mise en page passe en RTL et la police devient Noto Kufi Arabic.
+- Le bouton en bas Â« DÃ©marrer le relevÃ© Â· RN1 Â» ouvre un Ã©cran provisoire Â« A3 PrÃ©paration (Ã©tape 5) Â». Toucher une carte fait pareil.
+- Les chiffres sont **rÃ©actifs** : ils changeront tout seuls quand les Ã©tapes suivantes Ã©criront en base.
+
+## Notes
+
+- `missionByIdProvider` et `anomaliesCountProvider` sont rÃ©utilisÃ©s aux Ã©tapes 5 Ã  9.
+- Les couleurs des badges de route sont une simple convention d'affichage (maquette).
+
+
+
+
+========== \lib\core\router\app_router.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/missions/missions_screen.dart';
+import '../../features/auth/session.dart';
+import '../../l10n/app_localizations.dart';
+
+Widget _todo(String label) => Scaffold(body: Center(child: Text(label)));
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<String?>(ref.read(sessionProvider));
+  ref.listen<String?>(sessionProvider, (_, next) => session.value = next);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (context, state) {
+      final loggedIn = ref.read(sessionProvider) != null;
+      final atLogin = state.matchedLocation == '/login';
+      if (!loggedIn) return atLogin ? null : '/login';
+      if (atLogin) return '/missions';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/mission/:id/prepare', builder: (_, st) => _todo('A3 PrÃ©paration (Ã©tape 5)')),
+      GoRoute(path: '/anomaly', builder: (_, st) => _todo('A5 Fiche anomalie (Ã©tape 7)')),
+      GoRoute(path: '/speeds', builder: (_, __) => _todo('A6 Vitesses (Ã©tape 8)')),
+      GoRoute(path: '/works/:id', builder: (_, st) => _todo('A8 Preuve (Ã©tape 10)')),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/missions', builder: (_, __) => const MissionsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/survey', builder: (_, __) => _todo('A4 RelevÃ© (Ã©tape 6)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/sync', builder: (_, __) => _todo('A7 Synchronisation (Ã©tape 9)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/works', builder: (_, __) => _todo('Travaux (Ã©tape 10)')),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
+          NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),
+          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(icon: const Icon(Icons.image_outlined), label: t.tabWorks),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\features\missions\missions_providers.dart ==========
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+
+/// Toutes les missions, en direct.
+final missionsProvider = StreamProvider<List<Mission>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.missions)..orderBy([(m) => OrderingTerm.asc(m.id)]))
+      .watch();
+});
+
+/// Une mission par id, en direct.
+final missionByIdProvider = StreamProvider.family<Mission, String>((ref, id) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.missions)..where((m) => m.id.equals(id))).watchSingle();
+});
+
+/// Nombre total d'anomalies enregistrÃ©es.
+final anomaliesCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  final c = db.anomalies.id.count();
+  return (db.selectOnly(db.anomalies)..addColumns([c]))
+      .map((r) => r.read(c) ?? 0)
+      .watchSingle();
+});
+
+
+
+========== \lib\features\missions\missions_screen.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import '../../core/db/app_database.dart';
+import '../../core/locale/locale_provider.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/pk.dart';
+import '../../l10n/app_localizations.dart';
+import '../auth/session.dart';
+import 'missions_providers.dart';
+
+class MissionsScreen extends ConsumerWidget {
+  const MissionsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = AppLocalizations.of(context)!;
+    final locale = ref.watch(localeProvider);
+    final badge = ref.watch(sessionProvider) ?? '';
+    final anomalies = ref
+        .watch(anomaliesCountProvider)
+        .maybeWhen(data: (v) => v, orElse: () => 0);
+
+    return SafeArea(
+      child: ref.watch(missionsProvider).when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(child: Text('$e')),
+            data: (missions) {
+              final done = missions.fold<int>(0, (s, m) => s + m.doneSegments);
+              final total =
+                  missions.fold<int>(0, (s, m) => s + m.totalSegments);
+              final progress = total == 0 ? 0.0 : done / total;
+              final km = (done * 0.1).toStringAsFixed(1);
+              final current =
+                  missions.where((m) => m.status == 'inProgress').firstOrNull ??
+                      missions.where((m) => m.status != 'done').firstOrNull;
+              final date = DateFormat.MMMMEEEEd(locale.languageCode)
+                  .format(DateTime.now());
+
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1B2A6B), AppColors.indigo],
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(badge,
+                                  style: const TextStyle(color: Colors.white70)),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white),
+                              onPressed: () =>
+                                  ref.read(localeProvider.notifier).toggle(),
+                              child: Text(locale.languageCode == 'fr'
+                                  ? 'Ø¹Ø±Ø¨ÙŠ'
+                                  : 'FranÃ§ais'),
+                            ),
+                            IconButton(
+                              color: Colors.white,
+                              tooltip: t.logout,
+                              onPressed: () =>
+                                  ref.read(sessionProvider.notifier).signOut(),
+                              icon: const Icon(Icons.logout),
+                            ),
+                          ],
+                        ),
+                        Text(date,
+                            style: const TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 4),
+                        Text(t.myMissions,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 26,
+                                fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 64,
+                              height: 64,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 64,
+                                    height: 64,
+                                    child: CircularProgressIndicator(
+                                      value: progress,
+                                      strokeWidth: 6,
+                                      backgroundColor: Colors.white24,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  Text('${(progress * 100).round()}%',
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            _Stat(value: km, label: t.statKm),
+                            _Stat(value: '$anomalies', label: t.statAnomalies),
+                            _Stat(
+                                value: '${missions.length}',
+                                label: t.statMissions),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(t.missionsToday,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 10),
+                  for (final m in missions)
+                    _MissionCard(
+                      mission: m,
+                      onTap: () => context.push('/mission/${m.id}/prepare'),
+                    ),
+                  const SizedBox(height: 8),
+                  if (current != null)
+                    FilledButton(
+                      onPressed: () =>
+                          context.push('/mission/${current.id}/prepare'),
+                      child: Text('${t.startSurveyBtn} Â· ${current.route}'),
+                    ),
+                ],
+              );
+            },
+          ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label});
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Column(
+          children: [
+            Text(value,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600)),
+            Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          ],
+        ),
+      );
+}
+
+class _MissionCard extends StatelessWidget {
+  const _MissionCard({required this.mission, required this.onTap});
+  final Mission mission;
+  final VoidCallback onTap;
+
+  static const _routeColors = {
+    'RN1': Color(0xFFE8590C),
+    'RN19': Color(0xFFD6336C),
+    'RL941': Color(0xFF2F9E44),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    final pct = mission.totalSegments == 0
+        ? 0.0
+        : mission.doneSegments / mission.totalSegments;
+    final (statusText, statusColor) = switch (mission.status) {
+      'inProgress' => (t.statusInProgress, AppColors.indigo),
+      'done' => (t.statusDone, Colors.green),
+      _ => (t.statusToDo, Colors.orange),
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _routeColors[mission.route] ?? AppColors.indigo,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(mission.route,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(mission.label,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                            'PK ${formatPk(mission.fromPk)} â†’ ${formatPk(mission.toPk)}',
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.black54)),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(statusText,
+                        style: TextStyle(color: statusColor, fontSize: 11)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              LinearProgressIndicator(
+                value: pct,
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${mission.doneSegments} / ${mission.totalSegments} ${t.segmentsWord} Â· ${(pct * 100).round()}%',
+                style: const TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\l10n\app_ar.arb ==========
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Ø§Ù„Ù…Ù‡Ø§Ù…",
+  "tabSurvey": "Ø§Ù„Ù…Ø³Ø­",
+  "tabSync": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "tabWorks": "Ø§Ù„Ø£Ø´ØºØ§Ù„",
+  "login": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„",
+  "badge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„",
+  "pin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ",
+  "myMissions": "Ù…Ù‡Ø§Ù…ÙŠ",
+  "loginTitle": "Ø·Ø±Ù‚ Ø£ÙƒØ«Ø± Ø£Ù…Ø§Ù†Ù‹Ø§ØŒ ØªÙÙ…Ø³Ø­ Ø¨Ù„Ù…Ø³Ø© ÙˆØ§Ø­Ø¯Ø©.",
+  "loginSubtitle": "TunRAP Lite Â· ØªØ·Ø¨ÙŠÙ‚ Ø¹ÙˆÙ† Ø§Ù„Ù…ÙŠØ¯Ø§Ù† â€“ Ø§Ù„Ù…Ø±ØµØ¯ Ø§Ù„ÙˆØ·Ù†ÙŠ Ù„Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±",
+  "offlineNote": "Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø²: Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ù…ÙƒÙ† Ø¯ÙˆÙ† Ø´Ø¨ÙƒØ©",
+  "errBadge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ",
+  "errPin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­",
+  "logout": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬",
+  "missionsToday": "Ù…Ù‡Ø§Ù… Ø§Ù„ÙŠÙˆÙ…",
+  "statusInProgress": "Ø¬Ø§Ø±ÙŠØ©",
+  "statusToDo": "Ù„Ù„Ù…Ø³Ø­",
+  "statusDone": "Ù…Ù†ØªÙ‡ÙŠØ©",
+  "statKm": "ÙƒÙ… Ù…Ù…Ø³ÙˆØ­Ø©",
+  "statAnomalies": "Ø¹ÙŠÙˆØ¨",
+  "statMissions": "Ù…Ù‡Ø§Ù…",
+  "startSurveyBtn": "Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø³Ø­",
+  "segmentsWord": "Ù…Ù‚Ø§Ø·Ø¹"
+}
+
+
+
+========== \lib\l10n\app_fr.arb ==========
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "RelevÃ©",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sÃ»res, relevÃ©es en un geste.",
+  "loginSubtitle": "TunRAP Lite Â· application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardÃ©s sur l'appareil : connexion possible sans rÃ©seau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "DÃ©connexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "Ã€ relever",
+  "statusDone": "TerminÃ©",
+  "statKm": "km relevÃ©s",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "DÃ©marrer le relevÃ©",
+  "segmentsWord": "segments"
+}
+
+
+
+========== \lib\main.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'app.dart';
+import 'core/db/app_database.dart';
+import 'core/db/providers.dart';
+import 'core/db/seed.dart';
+import 'features/auth/session.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting(); // dates en franÃ§ais / arabe
+  final db = AppDatabase();
+  await seedIfEmpty(db);
+  final badge = await const FlutterSecureStorage().read(key: kSessionKey);
+  runApp(ProviderScope(
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      initialBadgeProvider.overrideWithValue(badge),
+    ],
+    child: const TunrapApp(),
+  ));
+}
+
+

@@ -1,4 +1,3 @@
-
 {
   "@@locale": "ar",
   "appTitle": "TunRAP Lite",
@@ -15,6 +14,14 @@
   "offlineNote": "بيانات الدخول محفوظة على الجهاز: الاتصال ممكن دون شبكة",
   "errBadge": "رقم التسجيل غير معروف",
   "errPin": "الرمز السري غير صحيح",
-  "errGeneric": "حدث خطأ. يرجى المحاولة مرة أخرى.",
-  "logout": "تسجيل الخروج"
+  "logout": "تسجيل الخروج",
+  "missionsToday": "مهام اليوم",
+  "statusInProgress": "جارية",
+  "statusToDo": "للمسح",
+  "statusDone": "منتهية",
+  "statKm": "كم ممسوحة",
+  "statAnomalies": "عيوب",
+  "statMissions": "مهام",
+  "startSurveyBtn": "بدء المسح",
+  "segmentsWord": "مقاطع"
 }

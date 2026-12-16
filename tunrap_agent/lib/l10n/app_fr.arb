@@ -10,10 +10,18 @@
   "pin": "Code PIN",
   "myMissions": "Mes missions",
   "loginTitle": "Des routes plus sûres, relevées en un geste.",
-  "loginSubtitle": "TunRAP Lite · Application de l'agent de terrain ONSR",
+  "loginSubtitle": "TunRAP Lite · application de l'agent de terrain ONSR",
   "offlineNote": "Identifiants gardés sur l'appareil : connexion possible sans réseau",
   "errBadge": "Matricule inconnu",
   "errPin": "Code PIN incorrect",
-  "errGeneric": "Une erreur est survenue. Réessayez.",
-  "logout": "Déconnexion"
+  "logout": "Déconnexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "À relever",
+  "statusDone": "Terminé",
+  "statKm": "km relevés",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "Démarrer le relevé",
+  "segmentsWord": "segments"
 }

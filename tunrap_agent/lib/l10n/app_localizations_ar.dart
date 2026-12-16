@@ -54,8 +54,32 @@ class AppLocalizationsAr extends AppLocalizations {
   String get errPin => 'الرمز السري غير صحيح';
 
   @override
-  String get errGeneric => 'حدث خطأ. يرجى المحاولة مرة أخرى.';
+  String get logout => 'تسجيل الخروج';
 
   @override
-  String get logout => 'تسجيل الخروج';
+  String get missionsToday => 'مهام اليوم';
+
+  @override
+  String get statusInProgress => 'جارية';
+
+  @override
+  String get statusToDo => 'للمسح';
+
+  @override
+  String get statusDone => 'منتهية';
+
+  @override
+  String get statKm => 'كم ممسوحة';
+
+  @override
+  String get statAnomalies => 'عيوب';
+
+  @override
+  String get statMissions => 'مهام';
+
+  @override
+  String get startSurveyBtn => 'بدء المسح';
+
+  @override
+  String get segmentsWord => 'مقاطع';
 }

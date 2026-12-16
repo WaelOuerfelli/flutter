@@ -41,7 +41,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get loginSubtitle =>
-      'TunRAP Lite · Application de l\'agent de terrain ONSR';
+      'TunRAP Lite · application de l\'agent de terrain ONSR';
 
   @override
   String get offlineNote =>
@@ -54,8 +54,32 @@ class AppLocalizationsFr extends AppLocalizations {
   String get errPin => 'Code PIN incorrect';
 
   @override
-  String get errGeneric => 'Une erreur est survenue. Réessayez.';
+  String get logout => 'Déconnexion';
 
   @override
-  String get logout => 'Déconnexion';
+  String get missionsToday => 'Missions du jour';
+
+  @override
+  String get statusInProgress => 'En cours';
+
+  @override
+  String get statusToDo => 'À relever';
+
+  @override
+  String get statusDone => 'Terminé';
+
+  @override
+  String get statKm => 'km relevés';
+
+  @override
+  String get statAnomalies => 'anomalies';
+
+  @override
+  String get statMissions => 'missions';
+
+  @override
+  String get startSurveyBtn => 'Démarrer le relevé';
+
+  @override
+  String get segmentsWord => 'segments';
 }

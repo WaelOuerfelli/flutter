@@ -158,7 +158,7 @@ abstract class AppLocalizations {
   /// No description provided for @loginSubtitle.
   ///
   /// In fr, this message translates to:
-  /// **'TunRAP Lite · Application de l\'agent de terrain ONSR'**
+  /// **'TunRAP Lite · application de l\'agent de terrain ONSR'**
   String get loginSubtitle;
 
   /// No description provided for @offlineNote.
@@ -179,17 +179,65 @@ abstract class AppLocalizations {
   /// **'Code PIN incorrect'**
   String get errPin;
 
-  /// No description provided for @errGeneric.
-  ///
-  /// In fr, this message translates to:
-  /// **'Une erreur est survenue. Réessayez.'**
-  String get errGeneric;
-
   /// No description provided for @logout.
   ///
   /// In fr, this message translates to:
   /// **'Déconnexion'**
   String get logout;
+
+  /// No description provided for @missionsToday.
+  ///
+  /// In fr, this message translates to:
+  /// **'Missions du jour'**
+  String get missionsToday;
+
+  /// No description provided for @statusInProgress.
+  ///
+  /// In fr, this message translates to:
+  /// **'En cours'**
+  String get statusInProgress;
+
+  /// No description provided for @statusToDo.
+  ///
+  /// In fr, this message translates to:
+  /// **'À relever'**
+  String get statusToDo;
+
+  /// No description provided for @statusDone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Terminé'**
+  String get statusDone;
+
+  /// No description provided for @statKm.
+  ///
+  /// In fr, this message translates to:
+  /// **'km relevés'**
+  String get statKm;
+
+  /// No description provided for @statAnomalies.
+  ///
+  /// In fr, this message translates to:
+  /// **'anomalies'**
+  String get statAnomalies;
+
+  /// No description provided for @statMissions.
+  ///
+  /// In fr, this message translates to:
+  /// **'missions'**
+  String get statMissions;
+
+  /// No description provided for @startSurveyBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Démarrer le relevé'**
+  String get startSurveyBtn;
+
+  /// No description provided for @segmentsWord.
+  ///
+  /// In fr, this message translates to:
+  /// **'segments'**
+  String get segmentsWord;
 }
 
 class _AppLocalizationsDelegate
