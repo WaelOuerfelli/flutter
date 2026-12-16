@@ -1,0 +1,634 @@
+﻿# ETAPE 5 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_05_preparation_a3
+
+
+
+========== \README.md ==========
+# Ã‰tape 5 â€“ A3 PrÃ©paration de la mission (hors-ligne + checklist) â€“ BF03
+
+**Objectif** : tÃ©lÃ©charger la mission pour travailler sans rÃ©seau (cartes de la zone), vÃ©rifier le matÃ©riel avec la checklist, puis dÃ©marrer le relevÃ©.
+
+## Ã€ faire
+
+1. DÃ©pendances :
+   ```bash
+   flutter pub add http flutter_map latlong2
+   ```
+2. **Android** : dans `android/app/src/main/AndroidManifest.xml`, avant `<application>`, ajoute (la permission Internet n'est prÃ©sente par dÃ©faut qu'en debug) :
+   ```xml
+   <uses-permission android:name="android.permission.INTERNET"/>
+   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+   ```
+3. Copie ce dossier dans le projet, puis `flutter gen-l10n` et `flutter run`.
+
+## Validation
+
+- Depuis A2, ouvre la mission RN1 : carte avec le tracÃ©, statistiques (km Ã  relever, segments, limite).
+- Carte Â« Mission non tÃ©lÃ©chargÃ©e Â» â†’ bouton **TÃ©lÃ©charger la mission** : barre de progression, puis Â« Mission prÃªte hors-ligne Â».
+- **Mode avion** : rouvre l'Ã©cran, la carte s'affiche encore (tuiles locales).
+- Le bouton **DÃ©marrer (n / 5 vÃ©rifiÃ©s)** reste grisÃ© tant que les 5 cases ne sont pas cochÃ©es **et** que la mission n'est pas tÃ©lÃ©chargÃ©e. Une fois actif, il mÃ¨ne Ã  l'onglet RelevÃ© (Ã©cran provisoire).
+
+## Notes importantes
+
+- **Politique des tuiles OpenStreetMap** : le serveur public `tile.openstreetmap.org` interdit le tÃ©lÃ©chargement massif. Ce code se limite Ã  une petite zone et aux zooms 10 Ã  13 (environ 200 tuiles) et envoie un `User-Agent` identifiable. Pour la version finale, utilisez un serveur de tuiles Ã  vous (hÃ©bergÃ© par le Lot 2) : change seulement `urlTemplate` dans `TileDownloader`.
+- Le tracÃ© est une **droite dÃ©part â†’ arrivÃ©e** (dÃ©mo). Le Lot 2 fournira la vraie gÃ©omÃ©trie (PostGIS).
+- La checklist est gardÃ©e en mÃ©moire (rÃ©initialisÃ©e Ã  la fermeture de l'app) : c'est voulu, elle se refait Ã  chaque dÃ©part.
+
+
+
+========== \lib\core\router\app_router.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/missions/missions_screen.dart';
+import '../../features/missions/prepare_screen.dart';
+import '../../features/auth/session.dart';
+import '../../l10n/app_localizations.dart';
+
+Widget _todo(String label) => Scaffold(body: Center(child: Text(label)));
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<String?>(ref.read(sessionProvider));
+  ref.listen<String?>(sessionProvider, (_, next) => session.value = next);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (context, state) {
+      final loggedIn = ref.read(sessionProvider) != null;
+      final atLogin = state.matchedLocation == '/login';
+      if (!loggedIn) return atLogin ? null : '/login';
+      if (atLogin) return '/missions';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/mission/:id/prepare', builder: (_, st) => PrepareScreen(missionId: st.pathParameters['id']!)),
+      GoRoute(path: '/anomaly', builder: (_, st) => _todo('A5 Fiche anomalie (Ã©tape 7)')),
+      GoRoute(path: '/speeds', builder: (_, __) => _todo('A6 Vitesses (Ã©tape 8)')),
+      GoRoute(path: '/works/:id', builder: (_, st) => _todo('A8 Preuve (Ã©tape 10)')),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/missions', builder: (_, __) => const MissionsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/survey', builder: (_, __) => _todo('A4 RelevÃ© (Ã©tape 6)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/sync', builder: (_, __) => _todo('A7 Synchronisation (Ã©tape 9)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/works', builder: (_, __) => _todo('Travaux (Ã©tape 10)')),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
+          NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),
+          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(icon: const Icon(Icons.image_outlined), label: t.tabWorks),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\core\utils\geo.dart ==========
+import 'dart:math';
+import 'package:latlong2/latlong.dart';
+import '../db/app_database.dart';
+
+/// GÃ©omÃ©trie de DÃ‰MO : droite dÃ©part -> arrivÃ©e.
+/// Le Lot 2 fournira la vraie gÃ©omÃ©trie de la route (PostGIS).
+List<LatLng> routePoints(Mission m, {int steps = 24}) => [
+      for (var i = 0; i <= steps; i++)
+        LatLng(
+          m.startLat + (m.endLat - m.startLat) * i / steps,
+          m.startLng + (m.endLng - m.startLng) * i / steps,
+        ),
+    ];
+
+/// Conversion lon/lat -> indices de tuile (schÃ©ma Web Mercator / OSM).
+int lonToTileX(double lon, int z) => ((lon + 180) / 360 * (1 << z)).floor();
+
+int latToTileY(double lat, int z) {
+  final r = lat * pi / 180;
+  return ((1 - log(tan(r) + 1 / cos(r)) / pi) / 2 * (1 << z)).floor();
+}
+
+
+
+========== \lib\features\missions\prepare_providers.dart ==========
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'tile_downloader.dart';
+
+/// Chemin du dossier de tuiles locales.
+final tilesPathProvider = FutureProvider<String>(
+    (ref) async => (await TileDownloader.tilesDir()).path);
+
+/// Mission en cours de relevÃ© (id), partagÃ©e entre A3, A4, A5, A6.
+class ActiveMissionNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? id) => state = id;
+}
+
+final activeMissionProvider =
+    NotifierProvider<ActiveMissionNotifier, String?>(ActiveMissionNotifier.new);
+
+/// Cases cochÃ©es de la checklist, par mission.
+class ChecklistNotifier extends Notifier<Map<String, Set<int>>> {
+  @override
+  Map<String, Set<int>> build() => {};
+
+  void toggle(String missionId, int index) {
+    final current = {...(state[missionId] ?? <int>{})};
+    current.contains(index) ? current.remove(index) : current.add(index);
+    state = {...state, missionId: current};
+  }
+}
+
+final checklistProvider =
+    NotifierProvider<ChecklistNotifier, Map<String, Set<int>>>(
+        ChecklistNotifier.new);
+
+
+
+========== \lib\features\missions\prepare_screen.dart ==========
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/geo.dart';
+import '../../l10n/app_localizations.dart';
+import 'missions_providers.dart';
+import 'prepare_providers.dart';
+import 'tile_downloader.dart';
+
+class PrepareScreen extends ConsumerStatefulWidget {
+  const PrepareScreen({super.key, required this.missionId});
+  final String missionId;
+
+  @override
+  ConsumerState<PrepareScreen> createState() => _PrepareScreenState();
+}
+
+class _PrepareScreenState extends ConsumerState<PrepareScreen> {
+  double? _progress; // null = pas de tÃ©lÃ©chargement en cours
+  bool _failed = false;
+
+  Future<void> _download(Mission m) async {
+    setState(() {
+      _progress = 0;
+      _failed = false;
+    });
+    try {
+      final bounds = LatLngBounds.fromPoints(routePoints(m));
+      await for (final p in TileDownloader().download(bounds)) {
+        if (!mounted) return;
+        setState(() => _progress = p);
+      }
+      final db = ref.read(databaseProvider);
+      await (db.update(db.missions)..where((x) => x.id.equals(m.id)))
+          .write(const MissionsCompanion(offlineReady: Value(true)));
+      ref.invalidate(tilesPathProvider);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _progress = null);
+    }
+  }
+
+  void _start(Mission m) {
+    ref.read(activeMissionProvider.notifier).set(m.id);
+    context.go('/survey');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    final mAsync = ref.watch(missionByIdProvider(widget.missionId));
+    final tilesPath =
+        ref.watch(tilesPathProvider).maybeWhen(data: (v) => v, orElse: () => null);
+    final checked = ref.watch(checklistProvider)[widget.missionId] ?? <int>{};
+    final items = [t.chk1, t.chk2, t.chk3, t.chk4, t.chk5];
+
+    return mAsync.when(
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (e, _) => Scaffold(body: Center(child: Text('$e'))),
+      data: (m) {
+        final km = ((m.toPk - m.fromPk) / 1000).toStringAsFixed(1);
+        final canStart = m.offlineReady && checked.length == items.length;
+        return Scaffold(
+          appBar: AppBar(title: Text('${m.route} Â· ${m.label}')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SizedBox(
+                height: 190,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: _RouteMap(
+                    key: ValueKey('${m.id}-${m.offlineReady}'),
+                    mission: m,
+                    tilesPath: m.offlineReady ? tilesPath : null,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _Info(value: km, label: 'km ${t.toSurveyKm}'),
+                  _Info(value: '${m.totalSegments}', label: t.segmentsWord),
+                  _Info(
+                      value: '${m.speedLimit}',
+                      label: '${t.speedLimitLabel} km/h'),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                              m.offlineReady
+                                  ? Icons.check_circle
+                                  : Icons.cloud_download_outlined,
+                              color: m.offlineReady
+                                  ? Colors.green
+                                  : AppColors.indigo),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    m.offlineReady
+                                        ? t.offlineReadyTitle
+                                        : t.offlineNotReadyTitle,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600)),
+                                Text(t.offlineHint,
+                                    style: const TextStyle(
+                                        fontSize: 12, color: Colors.black54)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_progress != null) ...[
+                        const SizedBox(height: 12),
+                        LinearProgressIndicator(value: _progress),
+                        const SizedBox(height: 4),
+                        Text(t.downloading,
+                            style: const TextStyle(fontSize: 12)),
+                      ] else if (!m.offlineReady) ...[
+                        const SizedBox(height: 12),
+                        if (_failed)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(t.downloadFailed,
+                                style: const TextStyle(color: Colors.red)),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: () => _download(m),
+                          icon: const Icon(Icons.download),
+                          label: Text(t.downloadMission),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(t.checklistTitle,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black54)),
+              const SizedBox(height: 6),
+              Card(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < items.length; i++)
+                      CheckboxListTile(
+                        value: checked.contains(i),
+                        onChanged: (_) => ref
+                            .read(checklistProvider.notifier)
+                            .toggle(m.id, i),
+                        title: Text(items[i]),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                onPressed: canStart ? () => _start(m) : null,
+                child: Text(
+                    '${t.startLabel} (${checked.length} / ${items.length} ${t.checkedLabel})'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Info extends StatelessWidget {
+  const _Info({required this.value, required this.label});
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Card(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              children: [
+                Text(value,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w600)),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: Colors.black54)),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+class _RouteMap extends StatelessWidget {
+  const _RouteMap({super.key, required this.mission, required this.tilesPath});
+  final Mission mission;
+
+  /// Non null => tuiles locales (hors-ligne). Null => tuiles en ligne.
+  final String? tilesPath;
+
+  @override
+  Widget build(BuildContext context) {
+    final pts = routePoints(mission);
+    return FlutterMap(
+      options: MapOptions(
+        initialCameraFit: CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(pts),
+          padding: const EdgeInsets.all(28),
+        ),
+        interactionOptions:
+            const InteractionOptions(flags: InteractiveFlag.none),
+      ),
+      children: [
+        if (tilesPath != null)
+          TileLayer(
+            urlTemplate: '$tilesPath/{z}/{x}/{y}.png',
+            tileProvider: FileTileProvider(),
+          )
+        else
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'tn.isamm.tunrap_agent',
+          ),
+        PolylineLayer(polylines: [
+          Polyline(points: pts, strokeWidth: 4, color: AppColors.indigo),
+        ]),
+        MarkerLayer(markers: [
+          Marker(
+              point: pts.first,
+              width: 16,
+              height: 16,
+              child: const _Dot(color: Colors.green)),
+          Marker(
+              point: pts.last,
+              width: 16,
+              height: 16,
+              child: const _Dot(color: Colors.red)),
+        ]),
+      ],
+    );
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 2),
+        ),
+      );
+}
+
+
+
+========== \lib\features\missions\tile_downloader.dart ==========
+import 'dart:io';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import '../../core/utils/geo.dart';
+
+/// TÃ©lÃ©charge les tuiles d'une zone dans <documents>/tiles/{z}/{x}/{y}.png
+/// pour un affichage hors-ligne (flutter_map + FileTileProvider).
+class TileDownloader {
+  TileDownloader({
+    // Ã€ remplacer par le serveur de tuiles de l'Ã©quipe (Lot 2) pour la production.
+    this.urlTemplate = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  });
+
+  final String urlTemplate;
+
+  static Future<Directory> tilesDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    return Directory(p.join(docs.path, 'tiles'));
+  }
+
+  /// Ã‰met la progression de 0.0 Ã  1.0.
+  Stream<double> download(LatLngBounds bounds,
+      {int minZoom = 10, int maxZoom = 13, double padding = 0.03}) async* {
+    final north = bounds.north + padding;
+    final south = bounds.south - padding;
+    final west = bounds.west - padding;
+    final east = bounds.east + padding;
+
+    final jobs = <(int, int, int)>[];
+    for (var z = minZoom; z <= maxZoom; z++) {
+      final x0 = lonToTileX(west, z), x1 = lonToTileX(east, z);
+      final y0 = latToTileY(north, z), y1 = latToTileY(south, z);
+      for (var x = x0; x <= x1; x++) {
+        for (var y = y0; y <= y1; y++) {
+          jobs.add((z, x, y));
+        }
+      }
+    }
+
+    final dir = await tilesDir();
+    final client = http.Client();
+    try {
+      var done = 0;
+      for (final (z, x, y) in jobs) {
+        final file = File(p.join(dir.path, '$z', '$x', '$y.png'));
+        if (!await file.exists()) {
+          final url = urlTemplate
+              .replaceAll('{z}', '$z')
+              .replaceAll('{x}', '$x')
+              .replaceAll('{y}', '$y');
+          final res = await client.get(Uri.parse(url), headers: {
+            'User-Agent': 'TunRAP-Lite-ISAMM/0.1 (projet universitaire)',
+          });
+          if (res.statusCode != 200) {
+            throw HttpException('Tuile $z/$x/$y : HTTP ${res.statusCode}');
+          }
+          await file.create(recursive: true);
+          await file.writeAsBytes(res.bodyBytes);
+        }
+        done++;
+        yield done / jobs.length;
+      }
+    } finally {
+      client.close();
+    }
+  }
+}
+
+
+
+========== \lib\l10n\app_ar.arb ==========
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Ø§Ù„Ù…Ù‡Ø§Ù…",
+  "tabSurvey": "Ø§Ù„Ù…Ø³Ø­",
+  "tabSync": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "tabWorks": "Ø§Ù„Ø£Ø´ØºØ§Ù„",
+  "login": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„",
+  "badge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„",
+  "pin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ",
+  "myMissions": "Ù…Ù‡Ø§Ù…ÙŠ",
+  "loginTitle": "Ø·Ø±Ù‚ Ø£ÙƒØ«Ø± Ø£Ù…Ø§Ù†Ù‹Ø§ØŒ ØªÙÙ…Ø³Ø­ Ø¨Ù„Ù…Ø³Ø© ÙˆØ§Ø­Ø¯Ø©.",
+  "loginSubtitle": "TunRAP Lite Â· ØªØ·Ø¨ÙŠÙ‚ Ø¹ÙˆÙ† Ø§Ù„Ù…ÙŠØ¯Ø§Ù† â€“ Ø§Ù„Ù…Ø±ØµØ¯ Ø§Ù„ÙˆØ·Ù†ÙŠ Ù„Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±",
+  "offlineNote": "Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø²: Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ù…ÙƒÙ† Ø¯ÙˆÙ† Ø´Ø¨ÙƒØ©",
+  "errBadge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ",
+  "errPin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­",
+  "logout": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬",
+  "missionsToday": "Ù…Ù‡Ø§Ù… Ø§Ù„ÙŠÙˆÙ…",
+  "statusInProgress": "Ø¬Ø§Ø±ÙŠØ©",
+  "statusToDo": "Ù„Ù„Ù…Ø³Ø­",
+  "statusDone": "Ù…Ù†ØªÙ‡ÙŠØ©",
+  "statKm": "ÙƒÙ… Ù…Ù…Ø³ÙˆØ­Ø©",
+  "statAnomalies": "Ø¹ÙŠÙˆØ¨",
+  "statMissions": "Ù…Ù‡Ø§Ù…",
+  "startSurveyBtn": "Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø³Ø­",
+  "segmentsWord": "Ù…Ù‚Ø§Ø·Ø¹",
+  "toSurveyKm": "Ù„Ù„Ù…Ø³Ø­",
+  "speedLimitLabel": "Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ù‚ØµÙˆÙ‰",
+  "offlineReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© Ø¬Ø§Ù‡Ø²Ø© Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "offlineNotReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© ØºÙŠØ± Ù…Ø­Ù…Ù‘Ù„Ø©",
+  "offlineHint": "Ø§Ù„Ø®Ø±Ø§Ø¦Ø· ÙˆØ§Ù„Ù…Ù‚Ø§Ø·Ø¹ ÙˆØ§Ù„Ù‚ÙŠØ§Ø³Ø§Øª",
+  "downloadMission": "ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ù‡Ù…Ø©",
+  "downloading": "Ø¬Ø§Ø±Ù ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø®Ø±Ø§Ø¦Ø·â€¦",
+  "downloadFailed": "ÙØ´Ù„ Ø§Ù„ØªØ­Ù…ÙŠÙ„ (Ø§Ù„Ø´Ø¨ÙƒØ©ØŸ)",
+  "checklistTitle": "Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ØªØ­Ù‚Ù‚ Ù‚Ø¨Ù„ Ø§Ù„Ø§Ù†Ø·Ù„Ø§Ù‚",
+  "chk1": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ù…Ø«Ø¨ØªØ© ÙˆÙ†Ù…ÙˆØ°Ø¬ Ø§Ù„ÙƒØ´Ù Ù…Ø¹Ø§ÙŠØ±",
+  "chk2": "Ø¨Ø·Ø§Ù‚Ø§Øª Ø§Ù„Ø°Ø§ÙƒØ±Ø© ÙØ§Ø±ØºØ©",
+  "chk3": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø± ÙˆØ§Ù„Ø£Ø¹ÙˆØ§Ù† Ø­Ø§Ø¶Ø±ÙˆÙ†",
+  "chk4": "Ø§Ù„Ø³ØªØ±Ø§Øª ÙˆØ§Ù„Ù…Ø¹Ø¯Ø§Øª",
+  "chk5": "Ø¨Ø·Ø§Ø±ÙŠØ© Ø§Ù„Ù‡Ø§ØªÙ Ø£ÙƒØ«Ø± Ù…Ù† 80%",
+  "startLabel": "Ø§Ø¨Ø¯Ø£",
+  "checkedLabel": "ØªÙ… Ø§Ù„ØªØ­Ù‚Ù‚"
+}
+
+
+
+========== \lib\l10n\app_fr.arb ==========
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "RelevÃ©",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sÃ»res, relevÃ©es en un geste.",
+  "loginSubtitle": "TunRAP Lite Â· application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardÃ©s sur l'appareil : connexion possible sans rÃ©seau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "DÃ©connexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "Ã€ relever",
+  "statusDone": "TerminÃ©",
+  "statKm": "km relevÃ©s",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "DÃ©marrer le relevÃ©",
+  "segmentsWord": "segments",
+  "toSurveyKm": "Ã  relever",
+  "speedLimitLabel": "limite",
+  "offlineReadyTitle": "Mission prÃªte hors-ligne",
+  "offlineNotReadyTitle": "Mission non tÃ©lÃ©chargÃ©e",
+  "offlineHint": "Cartes, segments, relevÃ©s",
+  "downloadMission": "TÃ©lÃ©charger la mission",
+  "downloading": "TÃ©lÃ©chargement des cartesâ€¦",
+  "downloadFailed": "Ã‰chec du tÃ©lÃ©chargement (rÃ©seau ?)",
+  "checklistTitle": "CHECKLIST AVANT DÃ‰PART",
+  "chk1": "CamÃ©ra fixÃ©e, IA de dÃ©tection calibrÃ©e",
+  "chk2": "Cartes mÃ©moire vides",
+  "chk3": "Radar et agents prÃ©sents",
+  "chk4": "Gilets et Ã©quipements",
+  "chk5": "Batterie du tÃ©lÃ©phone > 80 %",
+  "startLabel": "DÃ©marrer",
+  "checkedLabel": "vÃ©rifiÃ©s"
+}
+
+
+
+
+

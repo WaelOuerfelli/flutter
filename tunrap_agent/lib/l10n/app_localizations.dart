@@ -238,6 +238,114 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'segments'**
   String get segmentsWord;
+
+  /// No description provided for @toSurveyKm.
+  ///
+  /// In fr, this message translates to:
+  /// **'à relever'**
+  String get toSurveyKm;
+
+  /// No description provided for @speedLimitLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'limite'**
+  String get speedLimitLabel;
+
+  /// No description provided for @offlineReadyTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mission prête hors-ligne'**
+  String get offlineReadyTitle;
+
+  /// No description provided for @offlineNotReadyTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mission non téléchargée'**
+  String get offlineNotReadyTitle;
+
+  /// No description provided for @offlineHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cartes, segments, relevés'**
+  String get offlineHint;
+
+  /// No description provided for @downloadMission.
+  ///
+  /// In fr, this message translates to:
+  /// **'Télécharger la mission'**
+  String get downloadMission;
+
+  /// No description provided for @downloading.
+  ///
+  /// In fr, this message translates to:
+  /// **'Téléchargement des cartes…'**
+  String get downloading;
+
+  /// No description provided for @downloadFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec du téléchargement (réseau ?)'**
+  String get downloadFailed;
+
+  /// No description provided for @checklistTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'CHECKLIST AVANT DÉPART'**
+  String get checklistTitle;
+
+  /// No description provided for @chk1.
+  ///
+  /// In fr, this message translates to:
+  /// **'Caméra fixée, IA de détection calibrée'**
+  String get chk1;
+
+  /// No description provided for @chk2.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cartes mémoire vides'**
+  String get chk2;
+
+  /// No description provided for @chk3.
+  ///
+  /// In fr, this message translates to:
+  /// **'Radar et agents présents'**
+  String get chk3;
+
+  /// No description provided for @chk4.
+  ///
+  /// In fr, this message translates to:
+  /// **'Gilets et équipements'**
+  String get chk4;
+
+  /// No description provided for @chk5.
+  ///
+  /// In fr, this message translates to:
+  /// **'Batterie du téléphone > 80 %'**
+  String get chk5;
+
+  /// No description provided for @startLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Démarrer'**
+  String get startLabel;
+
+  /// No description provided for @checkedLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'vérifiés'**
+  String get checkedLabel;
+
+  /// No description provided for @offlineDownloadUnavailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le téléchargement hors ligne sera disponible après configuration d\'une source cartographique autorisée.'**
+  String get offlineDownloadUnavailable;
+
+  /// No description provided for @missionAlreadyDone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cette mission est terminée. Elle est disponible uniquement en consultation.'**
+  String get missionAlreadyDone;
 }
 
 class _AppLocalizationsDelegate

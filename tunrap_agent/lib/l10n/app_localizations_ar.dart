@@ -82,4 +82,60 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get segmentsWord => 'مقاطع';
+
+  @override
+  String get toSurveyKm => 'للمسح';
+
+  @override
+  String get speedLimitLabel => 'السرعة القصوى';
+
+  @override
+  String get offlineReadyTitle => 'المهمة جاهزة دون اتصال';
+
+  @override
+  String get offlineNotReadyTitle => 'المهمة غير محمّلة';
+
+  @override
+  String get offlineHint => 'الخرائط والمقاطع والقياسات';
+
+  @override
+  String get downloadMission => 'تحميل المهمة';
+
+  @override
+  String get downloading => 'جارٍ تحميل الخرائط…';
+
+  @override
+  String get downloadFailed => 'فشل التحميل (الشبكة؟)';
+
+  @override
+  String get checklistTitle => 'قائمة التحقق قبل الانطلاق';
+
+  @override
+  String get chk1 => 'الكاميرا مثبتة ونموذج الكشف معاير';
+
+  @override
+  String get chk2 => 'بطاقات الذاكرة فارغة';
+
+  @override
+  String get chk3 => 'الرادار والأعوان حاضرون';
+
+  @override
+  String get chk4 => 'السترات والمعدات';
+
+  @override
+  String get chk5 => 'بطارية الهاتف أكثر من 80%';
+
+  @override
+  String get startLabel => 'ابدأ';
+
+  @override
+  String get checkedLabel => 'تم التحقق';
+
+  @override
+  String get offlineDownloadUnavailable =>
+      'سيصبح التحميل دون اتصال متاحًا بعد إعداد مصدر خرائط يسمح بذلك.';
+
+  @override
+  String get missionAlreadyDone =>
+      'اكتملت هذه المهمة. يمكنك الاطلاع عليها فقط.';
 }

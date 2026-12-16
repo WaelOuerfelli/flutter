@@ -7,6 +7,7 @@ import '../../features/auth/login_screen.dart';
 import '../../features/auth/session.dart';
 import '../../features/missions/missions_screen.dart';
 import '../../l10n/app_localizations.dart';
+import '../../features/missions/prepare_screen.dart';
 
 Widget _placeholder(String name) {
   return Consumer(
@@ -41,7 +42,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
-      GoRoute(path: '/mission/:id/prepare', builder: (context, state) => _placeholder('A3 - Préparation (étape 5)')),
+      GoRoute(
+            path: '/mission/:id/prepare',
+            builder: (context, state) => PrepareScreen(missionId: state.pathParameters['id']!,),),
       GoRoute(path: '/anomaly', builder: (context, state) => _placeholder('A5 - Fiche anomalie (étape 7)')),
       GoRoute(path: '/speeds', builder: (context, state) => _placeholder('A6 - Mesures de vitesse (étape 8)')),
       StatefulShellRoute.indexedStack(

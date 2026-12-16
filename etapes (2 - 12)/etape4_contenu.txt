@@ -1,31 +1,4 @@
-﻿
-# ETAPE 4 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_04_missions_a2
-
-
-========== \README.md ==========
-# Ã‰tape 4 â€“ A2 Missions du jour + bascule FR/AR â€“ BF02
-
-**Objectif** : afficher les missions de l'agent avec leur avancement (lues depuis Drift, en direct), les statistiques du jour, le bouton de bascule de langue et l'accÃ¨s Ã  la prÃ©paration (A3).
-
-## Ã€ faire
-
-1. DÃ©pendances (dÃ©jÃ  ajoutÃ©es normalement) : `flutter pub add intl:any`.
-2. Copie ce dossier dans le projet (il remplace `main.dart`, `app_router.dart`, les `.arb`).
-3. `flutter gen-l10n` puis `flutter run`.
-
-## Validation
-
-- ConnectÃ©, tu vois : en-tÃªte avec matricule, date du jour (en franÃ§ais ou arabe), anneau de progression, 3 statistiques (km relevÃ©s, anomalies, missions) et 3 cartes de mission avec statut colorÃ©.
-- Le bouton `Ø¹Ø±Ø¨ÙŠ / FranÃ§ais` change la langue **sans redÃ©marrer** ; en arabe, la mise en page passe en RTL et la police devient Noto Kufi Arabic.
-- Le bouton en bas Â« DÃ©marrer le relevÃ© Â· RN1 Â» ouvre un Ã©cran provisoire Â« A3 PrÃ©paration (Ã©tape 5) Â». Toucher une carte fait pareil.
-- Les chiffres sont **rÃ©actifs** : ils changeront tout seuls quand les Ã©tapes suivantes Ã©criront en base.
-
-## Notes
-
-- `missionByIdProvider` et `anomaliesCountProvider` sont rÃ©utilisÃ©s aux Ã©tapes 5 Ã  9.
-- Les couleurs des badges de route sont une simple convention d'affichage (maquette).
-
-
+﻿# ETAPE 4 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_04_missions_a2
 
 
 ========== \lib\core\router\app_router.dart ==========
@@ -491,4 +464,28 @@ Future<void> main() async {
   ));
 }
 
+
+
+========== \README.md ==========
+# Ã‰tape 4 â€“ A2 Missions du jour + bascule FR/AR â€“ BF02
+
+**Objectif** : afficher les missions de l'agent avec leur avancement (lues depuis Drift, en direct), les statistiques du jour, le bouton de bascule de langue et l'accÃ¨s Ã  la prÃ©paration (A3).
+
+## Ã€ faire
+
+1. DÃ©pendances (dÃ©jÃ  ajoutÃ©es normalement) : `flutter pub add intl:any`.
+2. Copie ce dossier dans le projet (il remplace `main.dart`, `app_router.dart`, les `.arb`).
+3. `flutter gen-l10n` puis `flutter run`.
+
+## Validation
+
+- ConnectÃ©, tu vois : en-tÃªte avec matricule, date du jour (en franÃ§ais ou arabe), anneau de progression, 3 statistiques (km relevÃ©s, anomalies, missions) et 3 cartes de mission avec statut colorÃ©.
+- Le bouton `Ø¹Ø±Ø¨ÙŠ / FranÃ§ais` change la langue **sans redÃ©marrer** ; en arabe, la mise en page passe en RTL et la police devient Noto Kufi Arabic.
+- Le bouton en bas Â« DÃ©marrer le relevÃ© Â· RN1 Â» ouvre un Ã©cran provisoire Â« A3 PrÃ©paration (Ã©tape 5) Â». Toucher une carte fait pareil.
+- Les chiffres sont **rÃ©actifs** : ils changeront tout seuls quand les Ã©tapes suivantes Ã©criront en base.
+
+## Notes
+
+- `missionByIdProvider` et `anomaliesCountProvider` sont rÃ©utilisÃ©s aux Ã©tapes 5 Ã  9.
+- Les couleurs des badges de route sont une simple convention d'affichage (maquette).
 

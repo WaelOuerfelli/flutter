@@ -82,4 +82,60 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get segmentsWord => 'segments';
+
+  @override
+  String get toSurveyKm => 'à relever';
+
+  @override
+  String get speedLimitLabel => 'limite';
+
+  @override
+  String get offlineReadyTitle => 'Mission prête hors-ligne';
+
+  @override
+  String get offlineNotReadyTitle => 'Mission non téléchargée';
+
+  @override
+  String get offlineHint => 'Cartes, segments, relevés';
+
+  @override
+  String get downloadMission => 'Télécharger la mission';
+
+  @override
+  String get downloading => 'Téléchargement des cartes…';
+
+  @override
+  String get downloadFailed => 'Échec du téléchargement (réseau ?)';
+
+  @override
+  String get checklistTitle => 'CHECKLIST AVANT DÉPART';
+
+  @override
+  String get chk1 => 'Caméra fixée, IA de détection calibrée';
+
+  @override
+  String get chk2 => 'Cartes mémoire vides';
+
+  @override
+  String get chk3 => 'Radar et agents présents';
+
+  @override
+  String get chk4 => 'Gilets et équipements';
+
+  @override
+  String get chk5 => 'Batterie du téléphone > 80 %';
+
+  @override
+  String get startLabel => 'Démarrer';
+
+  @override
+  String get checkedLabel => 'vérifiés';
+
+  @override
+  String get offlineDownloadUnavailable =>
+      'Le téléchargement hors ligne sera disponible après configuration d\'une source cartographique autorisée.';
+
+  @override
+  String get missionAlreadyDone =>
+      'Cette mission est terminée. Elle est disponible uniquement en consultation.';
 }
