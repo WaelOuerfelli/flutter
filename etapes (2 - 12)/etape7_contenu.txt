@@ -1,0 +1,470 @@
+﻿# ETAPE 7 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_07_anomalie_a5
+
+
+========== \lib\core\router\app_router.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/missions/missions_screen.dart';
+import '../../features/missions/prepare_screen.dart';
+import '../../features/survey/survey_screen.dart';
+import '../../features/survey/anomaly_form_screen.dart';
+import '../../features/survey/anomaly_draft.dart';
+import '../../features/auth/session.dart';
+import '../../l10n/app_localizations.dart';
+
+Widget _todo(String label) => Scaffold(body: Center(child: Text(label)));
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<String?>(ref.read(sessionProvider));
+  ref.listen<String?>(sessionProvider, (_, next) => session.value = next);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (context, state) {
+      final loggedIn = ref.read(sessionProvider) != null;
+      final atLogin = state.matchedLocation == '/login';
+      if (!loggedIn) return atLogin ? null : '/login';
+      if (atLogin) return '/missions';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/mission/:id/prepare', builder: (_, st) => PrepareScreen(missionId: st.pathParameters['id']!)),
+      GoRoute(path: '/anomaly', builder: (_, st) => AnomalyFormScreen(draft: st.extra! as AnomalyDraft)),
+      GoRoute(path: '/speeds', builder: (_, __) => _todo('A6 Vitesses (Ã©tape 8)')),
+      GoRoute(path: '/works/:id', builder: (_, st) => _todo('A8 Preuve (Ã©tape 10)')),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/missions', builder: (_, __) => const MissionsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/survey', builder: (_, __) => const SurveyScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/sync', builder: (_, __) => _todo('A7 Synchronisation (Ã©tape 9)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/works', builder: (_, __) => _todo('Travaux (Ã©tape 10)')),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
+          NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),
+          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(icon: const Icon(Icons.image_outlined), label: t.tabWorks),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\core\utils\files.dart ==========
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+/// Copie [srcPath] dans <documents>/[subdir]/ et renvoie le nouveau chemin.
+Future<String> copyToAppDir(String srcPath, String subdir) async {
+  final docs = await getApplicationDocumentsDirectory();
+  final dest = p.join(
+      docs.path, subdir, '${DateTime.now().microsecondsSinceEpoch}${p.extension(srcPath)}');
+  await Directory(p.dirname(dest)).create(recursive: true);
+  await File(srcPath).copy(dest);
+  return dest;
+}
+
+
+
+========== \lib\features\survey\anomaly_form_screen.dart ==========
+import 'dart:convert';
+import 'dart:io';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+import '../../core/domain/anomaly_type.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/files.dart';
+import '../../core/utils/pk.dart';
+import '../../l10n/app_localizations.dart';
+import '../auth/session.dart';
+import 'anomaly_draft.dart';
+
+class AnomalyFormScreen extends ConsumerStatefulWidget {
+  const AnomalyFormScreen({super.key, required this.draft});
+  final AnomalyDraft draft;
+
+  @override
+  ConsumerState<AnomalyFormScreen> createState() => _AnomalyFormScreenState();
+}
+
+class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
+  late AnomalyType _type = widget.draft.type ?? AnomalyType.fishtail;
+  String _side = 'right';
+  String _severity = 'medium';
+  final _comment = TextEditingController();
+  final _photos = <String>[];
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addPhoto() async {
+    final x = await ImagePicker()
+        .pickImage(source: ImageSource.camera, imageQuality: 80);
+    if (x == null) return;
+    final path = await copyToAppDir(x.path, 'photos');
+    if (mounted) setState(() => _photos.add(path));
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final d = widget.draft;
+    final db = ref.read(databaseProvider);
+    await db.into(db.anomalies).insert(AnomaliesCompanion.insert(
+          missionId: d.missionId,
+          segmentIndex: d.segmentIndex,
+          pk: d.pk,
+          type: _type.code,
+          side: Value(_side),
+          severity: Value(_severity),
+          comment: Value(_comment.text.trim()),
+          photosJson: Value(jsonEncode(_photos)),
+          source: 'manual',
+          validatedBy: ref.read(sessionProvider) ?? '',
+          createdAt: DateTime.now(),
+        ));
+    if (mounted) context.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    final lang = Localizations.localeOf(context).languageCode;
+    final d = widget.draft;
+
+    Widget label(String s) => Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 6),
+          child: Text(s,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black54)),
+        );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t.anomalyTitle),
+            Text(
+              'PK ${formatPk(d.pk)} Â· ${t.segmentsWord} ${d.segmentIndex + 1} Â· ${t.savedOfflineHint}',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ],
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          label(t.typeLabel),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final type in AnomalyType.values)
+                ChoiceChip(
+                  label: Text(type.label(lang)),
+                  selected: _type == type,
+                  onSelected: (_) => setState(() => _type = type),
+                ),
+            ],
+          ),
+          label(t.sideLabel),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: 'right', label: Text(t.sideRight)),
+              ButtonSegment(value: 'left', label: Text(t.sideLeft)),
+              ButtonSegment(value: 'median', label: Text(t.sideMedian)),
+            ],
+            selected: {_side},
+            onSelectionChanged: (s) => setState(() => _side = s.first),
+          ),
+          label(t.severityLabel),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: 'low', label: Text(t.sevLow)),
+              ButtonSegment(value: 'medium', label: Text(t.sevMedium)),
+              ButtonSegment(value: 'high', label: Text(t.sevHigh)),
+            ],
+            selected: {_severity},
+            onSelectionChanged: (s) => setState(() => _severity = s.first),
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor:
+                  _severity == 'high' ? Colors.red : AppColors.indigo,
+              selectedForegroundColor: Colors.white,
+            ),
+          ),
+          label(t.commentLabel),
+          TextField(
+            controller: _comment,
+            maxLines: 3,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
+          label('${t.photosWord} (${_photos.length})'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in _photos)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.file(File(p),
+                      width: 80, height: 80, fit: BoxFit.cover),
+                ),
+              InkWell(
+                onTap: _addPhoto,
+                child: Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppColors.border),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.add_a_photo_outlined),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.check),
+            label: Text(t.saveAnomaly),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\l10n\app_ar.arb ==========
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Ø§Ù„Ù…Ù‡Ø§Ù…",
+  "tabSurvey": "Ø§Ù„Ù…Ø³Ø­",
+  "tabSync": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "tabWorks": "Ø§Ù„Ø£Ø´ØºØ§Ù„",
+  "login": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„",
+  "badge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„",
+  "pin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ",
+  "myMissions": "Ù…Ù‡Ø§Ù…ÙŠ",
+  "loginTitle": "Ø·Ø±Ù‚ Ø£ÙƒØ«Ø± Ø£Ù…Ø§Ù†Ù‹Ø§ØŒ ØªÙÙ…Ø³Ø­ Ø¨Ù„Ù…Ø³Ø© ÙˆØ§Ø­Ø¯Ø©.",
+  "loginSubtitle": "TunRAP Lite Â· ØªØ·Ø¨ÙŠÙ‚ Ø¹ÙˆÙ† Ø§Ù„Ù…ÙŠØ¯Ø§Ù† â€“ Ø§Ù„Ù…Ø±ØµØ¯ Ø§Ù„ÙˆØ·Ù†ÙŠ Ù„Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±",
+  "offlineNote": "Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø²: Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ù…ÙƒÙ† Ø¯ÙˆÙ† Ø´Ø¨ÙƒØ©",
+  "errBadge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ",
+  "errPin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­",
+  "logout": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬",
+  "missionsToday": "Ù…Ù‡Ø§Ù… Ø§Ù„ÙŠÙˆÙ…",
+  "statusInProgress": "Ø¬Ø§Ø±ÙŠØ©",
+  "statusToDo": "Ù„Ù„Ù…Ø³Ø­",
+  "statusDone": "Ù…Ù†ØªÙ‡ÙŠØ©",
+  "statKm": "ÙƒÙ… Ù…Ù…Ø³ÙˆØ­Ø©",
+  "statAnomalies": "Ø¹ÙŠÙˆØ¨",
+  "statMissions": "Ù…Ù‡Ø§Ù…",
+  "startSurveyBtn": "Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø³Ø­",
+  "segmentsWord": "Ù…Ù‚Ø§Ø·Ø¹",
+  "toSurveyKm": "Ù„Ù„Ù…Ø³Ø­",
+  "speedLimitLabel": "Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ù‚ØµÙˆÙ‰",
+  "offlineReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© Ø¬Ø§Ù‡Ø²Ø© Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "offlineNotReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© ØºÙŠØ± Ù…Ø­Ù…Ù‘Ù„Ø©",
+  "offlineHint": "Ø§Ù„Ø®Ø±Ø§Ø¦Ø· ÙˆØ§Ù„Ù…Ù‚Ø§Ø·Ø¹ ÙˆØ§Ù„Ù‚ÙŠØ§Ø³Ø§Øª",
+  "downloadMission": "ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ù‡Ù…Ø©",
+  "downloading": "Ø¬Ø§Ø±Ù ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø®Ø±Ø§Ø¦Ø·â€¦",
+  "downloadFailed": "ÙØ´Ù„ Ø§Ù„ØªØ­Ù…ÙŠÙ„ (Ø§Ù„Ø´Ø¨ÙƒØ©ØŸ)",
+  "checklistTitle": "Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ØªØ­Ù‚Ù‚ Ù‚Ø¨Ù„ Ø§Ù„Ø§Ù†Ø·Ù„Ø§Ù‚",
+  "chk1": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ù…Ø«Ø¨ØªØ© ÙˆÙ†Ù…ÙˆØ°Ø¬ Ø§Ù„ÙƒØ´Ù Ù…Ø¹Ø§ÙŠØ±",
+  "chk2": "Ø¨Ø·Ø§Ù‚Ø§Øª Ø§Ù„Ø°Ø§ÙƒØ±Ø© ÙØ§Ø±ØºØ©",
+  "chk3": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø± ÙˆØ§Ù„Ø£Ø¹ÙˆØ§Ù† Ø­Ø§Ø¶Ø±ÙˆÙ†",
+  "chk4": "Ø§Ù„Ø³ØªØ±Ø§Øª ÙˆØ§Ù„Ù…Ø¹Ø¯Ø§Øª",
+  "chk5": "Ø¨Ø·Ø§Ø±ÙŠØ© Ø§Ù„Ù‡Ø§ØªÙ Ø£ÙƒØ«Ø± Ù…Ù† 80%",
+  "startLabel": "Ø§Ø¨Ø¯Ø£",
+  "checkedLabel": "ØªÙ… Ø§Ù„ØªØ­Ù‚Ù‚",
+  "aiVision": "Ø§Ù„Ø±Ø¤ÙŠØ© Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØ©",
+  "offlineBadge": "Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "anomaliesFound": "Ø§Ù„Ø¹ÙŠÙˆØ¨ Ø§Ù„Ù…Ø³Ø¬Ù„Ø©",
+  "aiHint": "Ù…ÙƒØªØ´ÙØ© Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ ÙˆÙ…ØµØ§Ø¯Ù‚ Ø¹Ù„ÙŠÙ‡Ø§ Ù…Ù† Ø§Ù„Ø¹ÙˆÙ†",
+  "vehicleLabel": "Ø§Ù„Ù…Ø±ÙƒØ¨Ø©",
+  "limitLabel": "Ø§Ù„Ø­Ø¯",
+  "noActiveMission": "Ø§Ø®ØªØ± Ù…Ù‡Ù…Ø© ÙˆØ¬Ù‡Ù‘Ø²Ù‡Ø§ Ù…Ù† ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ù…Ù‡Ø§Ù….",
+  "confirmBtn": "ØªØ£ÙƒÙŠØ¯",
+  "rejectBtn": "Ø±ÙØ¶",
+  "radarLabel": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø±",
+  "vehiclesWord": "Ù…Ø±ÙƒØ¨Ø§Øª",
+  "locationDenied": "ØªÙ… Ø±ÙØ¶ Ø¥Ø°Ù† Ø§Ù„Ù…ÙˆÙ‚Ø¹.",
+  "cameraError": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ ØºÙŠØ± Ù…ØªØ§Ø­Ø©",
+  "videoSaved": "ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø¹Ù„Ù‰ Ø§Ù„Ù‡Ø§ØªÙ",
+  "anomalyTitle": "Ø¨Ø·Ø§Ù‚Ø© Ø§Ù„Ø¹ÙŠØ¨",
+  "savedOfflineHint": "Ù…Ø­ÙÙˆØ¸ Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "typeLabel": "Ù†ÙˆØ¹ Ø§Ù„Ø¹ÙŠØ¨",
+  "sideLabel": "Ø¬Ù‡Ø© Ø§Ù„Ø·Ø±ÙŠÙ‚",
+  "sideRight": "ÙŠÙ…ÙŠÙ†",
+  "sideLeft": "ÙŠØ³Ø§Ø±",
+  "sideMedian": "Ø§Ù„Ø­Ø§Ø¬Ø² Ø§Ù„ÙˆØ³Ø·ÙŠ",
+  "severityLabel": "Ø§Ù„Ø®Ø·ÙˆØ±Ø© Ø§Ù„Ù…Ù‚Ø¯Ù‘Ø±Ø©",
+  "sevLow": "Ø¶Ø¹ÙŠÙØ©",
+  "sevMedium": "Ù…ØªÙˆØ³Ø·Ø©",
+  "sevHigh": "Ø¹Ø§Ù„ÙŠØ©",
+  "commentLabel": "ØªØ¹Ù„ÙŠÙ‚",
+  "addPhoto": "Ø¥Ø¶Ø§ÙØ© ØµÙˆØ±Ø©",
+  "saveAnomaly": "Ø­ÙØ¸ Ø§Ù„Ø¹ÙŠØ¨",
+  "photosWord": "Ø§Ù„ØµÙˆØ±"
+}
+
+
+
+========== \lib\l10n\app_fr.arb ==========
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "RelevÃ©",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sÃ»res, relevÃ©es en un geste.",
+  "loginSubtitle": "TunRAP Lite Â· application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardÃ©s sur l'appareil : connexion possible sans rÃ©seau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "DÃ©connexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "Ã€ relever",
+  "statusDone": "TerminÃ©",
+  "statKm": "km relevÃ©s",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "DÃ©marrer le relevÃ©",
+  "segmentsWord": "segments",
+  "toSurveyKm": "Ã  relever",
+  "speedLimitLabel": "limite",
+  "offlineReadyTitle": "Mission prÃªte hors-ligne",
+  "offlineNotReadyTitle": "Mission non tÃ©lÃ©chargÃ©e",
+  "offlineHint": "Cartes, segments, relevÃ©s",
+  "downloadMission": "TÃ©lÃ©charger la mission",
+  "downloading": "TÃ©lÃ©chargement des cartesâ€¦",
+  "downloadFailed": "Ã‰chec du tÃ©lÃ©chargement (rÃ©seau ?)",
+  "checklistTitle": "CHECKLIST AVANT DÃ‰PART",
+  "chk1": "CamÃ©ra fixÃ©e, IA de dÃ©tection calibrÃ©e",
+  "chk2": "Cartes mÃ©moire vides",
+  "chk3": "Radar et agents prÃ©sents",
+  "chk4": "Gilets et Ã©quipements",
+  "chk5": "Batterie du tÃ©lÃ©phone > 80 %",
+  "startLabel": "DÃ©marrer",
+  "checkedLabel": "vÃ©rifiÃ©s",
+  "aiVision": "Vision IA",
+  "offlineBadge": "Hors-ligne",
+  "anomaliesFound": "Anomalies relevÃ©es",
+  "aiHint": "DÃ©tectÃ©es par l'IA, validÃ©es par l'agent",
+  "vehicleLabel": "VÃ‰HICULE",
+  "limitLabel": "LIMITE",
+  "noActiveMission": "Choisissez et prÃ©parez une mission dans l'onglet Missions.",
+  "confirmBtn": "Confirmer",
+  "rejectBtn": "Rejeter",
+  "radarLabel": "Radar",
+  "vehiclesWord": "vÃ©hicules",
+  "locationDenied": "Autorisation de localisation refusÃ©e.",
+  "cameraError": "CamÃ©ra indisponible",
+  "videoSaved": "VidÃ©o enregistrÃ©e sur le tÃ©lÃ©phone",
+  "anomalyTitle": "Fiche anomalie",
+  "savedOfflineHint": "enregistrÃ© hors-ligne",
+  "typeLabel": "TYPE D'ANOMALIE",
+  "sideLabel": "CÃ”TÃ‰ DE LA ROUTE",
+  "sideRight": "Droit",
+  "sideLeft": "Gauche",
+  "sideMedian": "Terre-plein",
+  "severityLabel": "GRAVITÃ‰ ESTIMÃ‰E",
+  "sevLow": "Faible",
+  "sevMedium": "Moyenne",
+  "sevHigh": "Ã‰levÃ©e",
+  "commentLabel": "COMMENTAIRE",
+  "addPhoto": "Ajouter une photo",
+  "saveAnomaly": "Enregistrer l'anomalie",
+  "photosWord": "PHOTOS"
+}
+
+
+
+========== \README.md ==========
+# Ã‰tape 7 â€“ A5 Fiche anomalie â€“ BF06
+
+**Objectif** : signaler **manuellement** une anomalie (ce que le modÃ¨le n'a pas vu) avec type, cÃ´tÃ© de la route, gravitÃ©, commentaire et photos. L'anomalie est rattachÃ©e au PK et au segment courants.
+
+## Ã€ faire
+
+1. DÃ©pendance :
+   ```bash
+   flutter pub add image_picker
+   ```
+   (Android : rien Ã  ajouter pour la prise de photo. iOS : `NSCameraUsageDescription` dÃ©jÃ  ajoutÃ© Ã  l'Ã©tape 6.)
+2. Copie ce dossier dans le projet, puis `flutter gen-l10n` et `flutter run`.
+
+## Validation
+
+- Dans A4, touche une tuile de type (ou le bouton camÃ©ra) : la fiche s'ouvre, avec le PK et le segment courants.
+- Choisis type, cÃ´tÃ© (SegmentedButton), gravitÃ©, Ã©cris un commentaire, ajoute 1 ou 2 photos (appareil photo).
+- **Enregistrer** : retour Ã  A4 et le compteur du type **augmente de 1** (Ã©criture Drift â†’ l'Ã©cran se met Ã  jour tout seul).
+- Passe en arabe : tous les libellÃ©s, y compris les types, sont traduits et la mise en page est inversÃ©e.
+- L'anomalie est enregistrÃ©e avec `source = manual` et ton matricule en `validatedBy` (traÃ§abilitÃ©, BNF05).
+
+## Notes
+
+- Les photos sont **copiÃ©es** dans `<documents>/photos/` ; la base ne garde que les chemins (JSON).
+- Elles seront envoyÃ©es Ã  l'Ã©tape 9 (rubrique Â« Anomalies et photos Â»).
+

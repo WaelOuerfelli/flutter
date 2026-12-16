@@ -346,6 +346,180 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Cette mission est terminée. Elle est disponible uniquement en consultation.'**
   String get missionAlreadyDone;
+
+  /// No description provided for @aiVision.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vision IA'**
+  String get aiVision;
+
+  /// No description provided for @offlineBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors-ligne'**
+  String get offlineBadge;
+
+  /// No description provided for @anomaliesFound.
+  ///
+  /// In fr, this message translates to:
+  /// **'Anomalies relevées'**
+  String get anomaliesFound;
+
+  /// No description provided for @aiHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Détectées par l\'IA, validées par l\'agent'**
+  String get aiHint;
+
+  /// No description provided for @vehicleLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'VÉHICULE'**
+  String get vehicleLabel;
+
+  /// No description provided for @limitLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'LIMITE'**
+  String get limitLabel;
+
+  /// No description provided for @noActiveMission.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisissez et préparez une mission dans l\'onglet Missions.'**
+  String get noActiveMission;
+
+  /// No description provided for @confirmBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confirmer'**
+  String get confirmBtn;
+
+  /// No description provided for @rejectBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rejeter'**
+  String get rejectBtn;
+
+  /// No description provided for @radarLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Radar'**
+  String get radarLabel;
+
+  /// No description provided for @vehiclesWord.
+  ///
+  /// In fr, this message translates to:
+  /// **'véhicules'**
+  String get vehiclesWord;
+
+  /// No description provided for @locationDenied.
+  ///
+  /// In fr, this message translates to:
+  /// **'Autorisation de localisation refusée.'**
+  String get locationDenied;
+
+  /// No description provided for @cameraError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Caméra indisponible'**
+  String get cameraError;
+
+  /// No description provided for @videoSaved.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vidéo enregistrée sur le téléphone'**
+  String get videoSaved;
+
+  /// No description provided for @anomalyTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fiche anomalie'**
+  String get anomalyTitle;
+
+  /// No description provided for @savedOfflineHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'enregistré hors-ligne'**
+  String get savedOfflineHint;
+
+  /// No description provided for @typeLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'TYPE D\'ANOMALIE'**
+  String get typeLabel;
+
+  /// No description provided for @sideLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'CÔTÉ DE LA ROUTE'**
+  String get sideLabel;
+
+  /// No description provided for @sideRight.
+  ///
+  /// In fr, this message translates to:
+  /// **'Droit'**
+  String get sideRight;
+
+  /// No description provided for @sideLeft.
+  ///
+  /// In fr, this message translates to:
+  /// **'Gauche'**
+  String get sideLeft;
+
+  /// No description provided for @sideMedian.
+  ///
+  /// In fr, this message translates to:
+  /// **'Terre-plein'**
+  String get sideMedian;
+
+  /// No description provided for @severityLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'GRAVITÉ ESTIMÉE'**
+  String get severityLabel;
+
+  /// No description provided for @sevLow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Faible'**
+  String get sevLow;
+
+  /// No description provided for @sevMedium.
+  ///
+  /// In fr, this message translates to:
+  /// **'Moyenne'**
+  String get sevMedium;
+
+  /// No description provided for @sevHigh.
+  ///
+  /// In fr, this message translates to:
+  /// **'Élevée'**
+  String get sevHigh;
+
+  /// No description provided for @commentLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'COMMENTAIRE'**
+  String get commentLabel;
+
+  /// No description provided for @addPhoto.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter une photo'**
+  String get addPhoto;
+
+  /// No description provided for @saveAnomaly.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrer l\'anomalie'**
+  String get saveAnomaly;
+
+  /// No description provided for @photosWord.
+  ///
+  /// In fr, this message translates to:
+  /// **'PHOTOS'**
+  String get photosWord;
 }
 
 class _AppLocalizationsDelegate

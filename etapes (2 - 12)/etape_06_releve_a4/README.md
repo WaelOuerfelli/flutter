@@ -28,8 +28,7 @@
 - Bouton rouge : l'enregistrement démarre (chrono REC), le PK, la vitesse et la limite s'affichent. Toutes les ~8 s, une **détection simulée** apparaît (cadre rouge sur l'image + carte avec ✕ / ✓).
   - ✓ **Confirmer** : le compteur du type correspondant augmente (et l'anomalie est créée avec `source = ia` et ton matricule).
   - ✕ **Rejeter** : la détection est marquée rejetée (utile pour améliorer le modèle).
-- Rebouton rouge : la vidéo est copiée dans le stockage de l'app et ajoutée à la file d'envoi (étape 9). Un message « Vidéo enregistrée » apparaît.
-- Sans GPS réel (émulateur) : Android Studio > Extended controls > Location > charge un itinéraire (GPX) autour de 33.6, 10.3 pour voir le PK avancer.
+ - Sans GPS réel (émulateur) : Android Studio > Extended controls > Location > charge un itinéraire (GPX) autour de 33.6, 10.3 pour voir le PK avancer.
 - Toucher une tuile de type d'anomalie ouvre l'écran provisoire A5 (étape 7).
 - `flutter test` : le test du calcul de PK passe.
 

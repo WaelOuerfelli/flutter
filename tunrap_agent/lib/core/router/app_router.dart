@@ -6,8 +6,11 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/session.dart';
 import '../../features/missions/missions_screen.dart';
-import '../../l10n/app_localizations.dart';
 import '../../features/missions/prepare_screen.dart';
+import '../../features/survey/survey_screen.dart';
+import '../../features/survey/anomaly_form_screen.dart';
+import '../../features/survey/anomaly_draft.dart';
+import '../../l10n/app_localizations.dart';
 
 Widget _placeholder(String name) {
   return Consumer(
@@ -30,6 +33,7 @@ Widget _placeholder(String name) {
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = ValueNotifier<int>(0);
   ref.listen<String?>(sessionProvider, (previous, next) => refreshNotifier.value++);
+
   final router = GoRouter(
     initialLocation: '/login',
     refreshListenable: refreshNotifier,
@@ -43,10 +47,21 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
-            path: '/mission/:id/prepare',
-            builder: (context, state) => PrepareScreen(missionId: state.pathParameters['id']!,),),
-      GoRoute(path: '/anomaly', builder: (context, state) => _placeholder('A5 - Fiche anomalie (étape 7)')),
-      GoRoute(path: '/speeds', builder: (context, state) => _placeholder('A6 - Mesures de vitesse (étape 8)')),
+        path: '/mission/:id/prepare',
+        builder: (context, state) => PrepareScreen(
+          missionId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/anomaly',
+        builder: (context, state) => AnomalyFormScreen(
+          draft: state.extra! as AnomalyDraft,
+        ),
+      ),
+      GoRoute(
+        path: '/speeds',
+        builder: (context, state) => _placeholder('A6 - Mesures de vitesse (étape 8)'),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _Shell(shell: shell),
         branches: [
@@ -54,7 +69,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             GoRoute(path: '/missions', builder: (context, state) => const MissionsScreen()),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/survey', builder: (context, state) => _placeholder('A4 - Relevé (étape 6)')),
+            GoRoute(path: '/survey', builder: (context, state) => const SurveyScreen()),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(path: '/sync', builder: (context, state) => _placeholder('A7 - Synchronisation (étape 9)')),
@@ -64,19 +79,27 @@ final routerProvider = Provider<GoRouter>((ref) {
               path: '/works',
               builder: (context, state) => _placeholder('A8 - Travaux (étape 10)'),
               routes: [
-                GoRoute(path: ':id', builder: (context, state) => _placeholder('Détail travaux : ${state.pathParameters['id']}')),
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) => _placeholder('Détail travaux : ${state.pathParameters['id']}'),
+                ),
               ],
             ),
           ]),
         ],
       ),
-      GoRoute(path: '/works/:id', builder: (context, state) => _placeholder('A8 - Preuve (étape 10)')),
+      GoRoute(
+        path: '/works/:id',
+        builder: (context, state) => _placeholder('A8 - Preuve (étape 10)'),
+      ),
     ],
   );
+
   ref.onDispose(() {
     router.dispose();
     refreshNotifier.dispose();
   });
+
   return router;
 });
 
@@ -91,7 +114,10 @@ class _Shell extends StatelessWidget {
       body: shell,
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
-        onDestinationSelected: (index) => shell.goBranch(index, initialLocation: index == shell.currentIndex),
+        onDestinationSelected: (index) => shell.goBranch(
+          index,
+          initialLocation: index == shell.currentIndex,
+        ),
         destinations: [
           NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
           NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),

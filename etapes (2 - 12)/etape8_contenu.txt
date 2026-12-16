@@ -1,0 +1,681 @@
+﻿# ETAPE 8 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_08_vitesses_a6
+
+
+========== \README.md ==========
+# Ã‰tape 8 â€“ A6 Mesures de vitesse et calcul de la V85 â€“ BF07
+
+**Objectif** : saisir les vitesses mesurÃ©es au radar avec la garde nationale ; **recalculer Ã  chaque saisie** la V85, la moyenne, le maximum et l'histogramme ; rattacher les mesures au segment.
+
+## Ã€ faire
+
+1. Aucune nouvelle dÃ©pendance.
+2. Copie ce dossier dans le projet (il **remplace** `radar_row.dart` de l'Ã©tape 6), puis `flutter gen-l10n`.
+3. Lance les tests : `flutter test` (le calcul de la V85 est testÃ©).
+4. `flutter run`.
+
+## Validation
+
+- Dans A4, la ligne Radar ouvre l'Ã©cran des vitesses.
+- Saisis 60, 62, 65, 70, 71, 72, 75, 80, 85, 90 : la **V85 affichÃ©e est 85**, la moyenne **73** et le maximum **90**.
+- L'histogramme se met Ã  jour Ã  chaque ajout ; les classes au-dessus de la limite sont en rouge.
+- Une valeur hors 5 Ã  200 km/h affiche Â« Vitesse invalide Â».
+- **Valider et rattacher au segment** : retour Ã  A4 ; la ligne Radar affiche maintenant Â« N vÃ©hicules Â· V85 X km/h Â».
+
+## DÃ©finition utilisÃ©e
+
+V85 = vitesse en dessous de laquelle roulent 85 % des vÃ©hicules (85e percentile, mÃ©thode du rang supÃ©rieur : valeur de rang âŒˆ0,85 Ã— nâŒ‰ dans la liste triÃ©e). Les classes de l'histogramme font 10 km/h, de 40 Ã  110+.
+
+
+
+
+========== \lib\core\router\app_router.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/missions/missions_screen.dart';
+import '../../features/missions/prepare_screen.dart';
+import '../../features/survey/survey_screen.dart';
+import '../../features/survey/anomaly_form_screen.dart';
+import '../../features/survey/anomaly_draft.dart';
+import '../../features/survey/speed_screen.dart';
+import '../../features/auth/session.dart';
+import '../../l10n/app_localizations.dart';
+
+Widget _todo(String label) => Scaffold(body: Center(child: Text(label)));
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<String?>(ref.read(sessionProvider));
+  ref.listen<String?>(sessionProvider, (_, next) => session.value = next);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (context, state) {
+      final loggedIn = ref.read(sessionProvider) != null;
+      final atLogin = state.matchedLocation == '/login';
+      if (!loggedIn) return atLogin ? null : '/login';
+      if (atLogin) return '/missions';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/mission/:id/prepare', builder: (_, st) => PrepareScreen(missionId: st.pathParameters['id']!)),
+      GoRoute(path: '/anomaly', builder: (_, st) => AnomalyFormScreen(draft: st.extra! as AnomalyDraft)),
+      GoRoute(path: '/speeds', builder: (_, __) => const SpeedScreen()),
+      GoRoute(path: '/works/:id', builder: (_, st) => _todo('A8 Preuve (Ã©tape 10)')),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/missions', builder: (_, __) => const MissionsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/survey', builder: (_, __) => const SurveyScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/sync', builder: (_, __) => _todo('A7 Synchronisation (Ã©tape 9)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/works', builder: (_, __) => _todo('Travaux (Ã©tape 10)')),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
+          NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),
+          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(icon: const Icon(Icons.image_outlined), label: t.tabWorks),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\features\survey\radar_row.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/theme/app_theme.dart';
+import '../../l10n/app_localizations.dart';
+import 'speed_providers.dart';
+import 'speed_stats.dart';
+
+/// Ligne Â« Radar Â· N vÃ©hicules Â· V85 X km/h Â» de l'Ã©cran A4 (version Ã©tape 8).
+class RadarRow extends ConsumerWidget {
+  const RadarRow({super.key, required this.missionId});
+  final String missionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = AppLocalizations.of(context)!;
+    final all = ref.watch(missionSpeedsProvider(missionId)).value ?? const [];
+    final stats = SpeedStats(all.map((m) => m.speedKmh).toList());
+    final subtitle = stats.n == 0
+        ? null
+        : '${stats.n} ${t.vehiclesWord} Â· V85 ${stats.v85.round()} km/h';
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        dense: true,
+        leading: const Icon(Icons.speed, color: AppColors.indigo),
+        title: Text(t.radarLabel),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push('/speeds'),
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\features\survey\speed_providers.dart ==========
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+
+/// Mesures non encore rattachÃ©es du segment courant (lot en cours de saisie).
+final segmentSpeedsProvider = StreamProvider.family<List<SpeedMeasure>,
+    ({String missionId, int segment})>((ref, key) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.speedMeasures)
+        ..where((s) =>
+            s.missionId.equals(key.missionId) &
+            s.segmentIndex.equals(key.segment) &
+            s.attached.equals(false)))
+      .watch();
+});
+
+/// Toutes les mesures d'une mission (rÃ©sumÃ© affichÃ© dans A4).
+final missionSpeedsProvider =
+    StreamProvider.family<List<SpeedMeasure>, String>((ref, missionId) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.speedMeasures)
+        ..where((s) => s.missionId.equals(missionId)))
+      .watch();
+});
+
+
+
+========== \lib\features\survey\speed_screen.dart ==========
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../l10n/app_localizations.dart';
+import '../missions/missions_providers.dart';
+import '../missions/prepare_providers.dart';
+import 'speed_providers.dart';
+import 'speed_stats.dart';
+import 'survey_controller.dart';
+
+class SpeedScreen extends ConsumerStatefulWidget {
+  const SpeedScreen({super.key});
+
+  @override
+  ConsumerState<SpeedScreen> createState() => _SpeedScreenState();
+}
+
+class _SpeedScreenState extends ConsumerState<SpeedScreen> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add(String missionId, int segment) async {
+    final t = AppLocalizations.of(context)!;
+    final v = double.tryParse(_ctrl.text.trim().replaceAll(',', '.'));
+    if (v == null || v < 5 || v > 200) {
+      setState(() => _error = t.invalidSpeed);
+      return;
+    }
+    final db = ref.read(databaseProvider);
+    await db.into(db.speedMeasures).insert(SpeedMeasuresCompanion.insert(
+          missionId: missionId,
+          segmentIndex: segment,
+          speedKmh: v,
+          createdAt: DateTime.now(),
+        ));
+    _ctrl.clear();
+    setState(() => _error = null);
+  }
+
+  Future<void> _attach(String missionId, int segment) async {
+    final db = ref.read(databaseProvider);
+    await (db.update(db.speedMeasures)
+          ..where((s) =>
+              s.missionId.equals(missionId) &
+              s.segmentIndex.equals(segment) &
+              s.attached.equals(false)))
+        .write(const SpeedMeasuresCompanion(attached: Value(true)));
+    if (mounted) context.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    final missionId = ref.watch(activeMissionProvider);
+    if (missionId == null) {
+      return const Scaffold(body: Center(child: Text('â€”')));
+    }
+    final segment = ref.watch(surveyProvider).segment ?? 0;
+    final limit =
+        ref.watch(missionByIdProvider(missionId)).value?.speedLimit ?? 90;
+    final measures =
+        ref.watch(segmentSpeedsProvider((missionId: missionId, segment: segment)))
+                .value ??
+            const <SpeedMeasure>[];
+    final stats = SpeedStats(measures.map((m) => m.speedKmh).toList());
+    final hist = stats.histogram();
+    final maxCount = hist.fold<int>(1, (a, b) => b > a ? b : a);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t.speedsTitle),
+            Text(t.speedsSubtitle,
+                style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          ],
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: const LinearGradient(
+                  colors: [Color(0xFF1B2A6B), AppColors.indigo]),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t.v85Caption,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('${stats.v85.round()}',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 48,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 6),
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: Text('km/h',
+                          style: TextStyle(color: Colors.white70)),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    _Box(value: '${stats.n}', label: t.vehiclesWord),
+                    _Box(value: '${stats.mean.round()}', label: t.meanLabel),
+                    _Box(value: '${stats.max.round()}', label: t.maxLabel),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(t.distributionTitle,
+                            style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black54)),
+                      ),
+                      Text('${t.limitLabel} $limit',
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.red)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 120,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (var i = 0; i < hist.length; i++)
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text('${hist[i]}',
+                                    style: const TextStyle(fontSize: 10)),
+                                Container(
+                                  height: 90 * hist[i] / maxCount + 2,
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 3),
+                                  decoration: BoxDecoration(
+                                    color: (40 + i * 10) >= limit
+                                        ? Colors.red
+                                        : AppColors.indigo,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(i == hist.length - 1
+                                    ? '${40 + i * 10}+'
+                                    : '${40 + i * 10}',
+                                    style: const TextStyle(fontSize: 10)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _ctrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: t.newMeasure,
+                    errorText: _error,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => _add(missionId, segment),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                height: 56,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size(110, 56)),
+                  onPressed: () => _add(missionId, segment),
+                  icon: const Icon(Icons.add),
+                  label: Text(t.addBtn),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton.icon(
+            onPressed: measures.isEmpty ? null : () => _attach(missionId, segment),
+            icon: const Icon(Icons.check),
+            label: Text(t.attachBtn),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Box extends StatelessWidget {
+  const _Box({required this.value, required this.label});
+  final String value, label;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Container(
+          margin: const EdgeInsets.only(right: 8, top: 10),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white12,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            children: [
+              Text(value,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700)),
+              Text(label,
+                  style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            ],
+          ),
+        ),
+      );
+}
+
+
+
+========== \lib\features\survey\speed_stats.dart ==========
+/// Statistiques de vitesse (BF07). Fonctions pures, faciles Ã  tester.
+class SpeedStats {
+  SpeedStats(List<double> speeds) : values = ([...speeds]..sort());
+
+  final List<double> values; // triÃ©es
+
+  int get n => values.length;
+  double get min => n == 0 ? 0 : values.first;
+  double get max => n == 0 ? 0 : values.last;
+  double get mean => n == 0 ? 0 : values.reduce((a, b) => a + b) / n;
+
+  /// 85e percentile : rang âŒˆ0,85 Ã— nâŒ‰ (calcul en entiers pour Ã©viter les erreurs de flottants).
+  double get v85 => n == 0 ? 0 : values[(n * 85 + 99) ~/ 100 - 1];
+
+  /// Effectifs par classe de [step] km/h Ã  partir de [start]. La derniÃ¨re classe est ouverte (110+).
+  List<int> histogram({int start = 40, int step = 10, int bins = 8}) {
+    final out = List<int>.filled(bins, 0);
+    for (final v in values) {
+      final i = ((v - start) / step).floor().clamp(0, bins - 1);
+      out[i]++;
+    }
+    return out;
+  }
+}
+
+
+
+========== \lib\l10n\app_ar.arb ==========
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Ø§Ù„Ù…Ù‡Ø§Ù…",
+  "tabSurvey": "Ø§Ù„Ù…Ø³Ø­",
+  "tabSync": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "tabWorks": "Ø§Ù„Ø£Ø´ØºØ§Ù„",
+  "login": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„",
+  "badge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„",
+  "pin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ",
+  "myMissions": "Ù…Ù‡Ø§Ù…ÙŠ",
+  "loginTitle": "Ø·Ø±Ù‚ Ø£ÙƒØ«Ø± Ø£Ù…Ø§Ù†Ù‹Ø§ØŒ ØªÙÙ…Ø³Ø­ Ø¨Ù„Ù…Ø³Ø© ÙˆØ§Ø­Ø¯Ø©.",
+  "loginSubtitle": "TunRAP Lite Â· ØªØ·Ø¨ÙŠÙ‚ Ø¹ÙˆÙ† Ø§Ù„Ù…ÙŠØ¯Ø§Ù† â€“ Ø§Ù„Ù…Ø±ØµØ¯ Ø§Ù„ÙˆØ·Ù†ÙŠ Ù„Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±",
+  "offlineNote": "Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø²: Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ù…ÙƒÙ† Ø¯ÙˆÙ† Ø´Ø¨ÙƒØ©",
+  "errBadge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ",
+  "errPin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­",
+  "logout": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬",
+  "missionsToday": "Ù…Ù‡Ø§Ù… Ø§Ù„ÙŠÙˆÙ…",
+  "statusInProgress": "Ø¬Ø§Ø±ÙŠØ©",
+  "statusToDo": "Ù„Ù„Ù…Ø³Ø­",
+  "statusDone": "Ù…Ù†ØªÙ‡ÙŠØ©",
+  "statKm": "ÙƒÙ… Ù…Ù…Ø³ÙˆØ­Ø©",
+  "statAnomalies": "Ø¹ÙŠÙˆØ¨",
+  "statMissions": "Ù…Ù‡Ø§Ù…",
+  "startSurveyBtn": "Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø³Ø­",
+  "segmentsWord": "Ù…Ù‚Ø§Ø·Ø¹",
+  "toSurveyKm": "Ù„Ù„Ù…Ø³Ø­",
+  "speedLimitLabel": "Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ù‚ØµÙˆÙ‰",
+  "offlineReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© Ø¬Ø§Ù‡Ø²Ø© Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "offlineNotReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© ØºÙŠØ± Ù…Ø­Ù…Ù‘Ù„Ø©",
+  "offlineHint": "Ø§Ù„Ø®Ø±Ø§Ø¦Ø· ÙˆØ§Ù„Ù…Ù‚Ø§Ø·Ø¹ ÙˆØ§Ù„Ù‚ÙŠØ§Ø³Ø§Øª",
+  "downloadMission": "ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ù‡Ù…Ø©",
+  "downloading": "Ø¬Ø§Ø±Ù ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø®Ø±Ø§Ø¦Ø·â€¦",
+  "downloadFailed": "ÙØ´Ù„ Ø§Ù„ØªØ­Ù…ÙŠÙ„ (Ø§Ù„Ø´Ø¨ÙƒØ©ØŸ)",
+  "checklistTitle": "Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ØªØ­Ù‚Ù‚ Ù‚Ø¨Ù„ Ø§Ù„Ø§Ù†Ø·Ù„Ø§Ù‚",
+  "chk1": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ù…Ø«Ø¨ØªØ© ÙˆÙ†Ù…ÙˆØ°Ø¬ Ø§Ù„ÙƒØ´Ù Ù…Ø¹Ø§ÙŠØ±",
+  "chk2": "Ø¨Ø·Ø§Ù‚Ø§Øª Ø§Ù„Ø°Ø§ÙƒØ±Ø© ÙØ§Ø±ØºØ©",
+  "chk3": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø± ÙˆØ§Ù„Ø£Ø¹ÙˆØ§Ù† Ø­Ø§Ø¶Ø±ÙˆÙ†",
+  "chk4": "Ø§Ù„Ø³ØªØ±Ø§Øª ÙˆØ§Ù„Ù…Ø¹Ø¯Ø§Øª",
+  "chk5": "Ø¨Ø·Ø§Ø±ÙŠØ© Ø§Ù„Ù‡Ø§ØªÙ Ø£ÙƒØ«Ø± Ù…Ù† 80%",
+  "startLabel": "Ø§Ø¨Ø¯Ø£",
+  "checkedLabel": "ØªÙ… Ø§Ù„ØªØ­Ù‚Ù‚",
+  "aiVision": "Ø§Ù„Ø±Ø¤ÙŠØ© Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØ©",
+  "offlineBadge": "Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "anomaliesFound": "Ø§Ù„Ø¹ÙŠÙˆØ¨ Ø§Ù„Ù…Ø³Ø¬Ù„Ø©",
+  "aiHint": "Ù…ÙƒØªØ´ÙØ© Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ ÙˆÙ…ØµØ§Ø¯Ù‚ Ø¹Ù„ÙŠÙ‡Ø§ Ù…Ù† Ø§Ù„Ø¹ÙˆÙ†",
+  "vehicleLabel": "Ø§Ù„Ù…Ø±ÙƒØ¨Ø©",
+  "limitLabel": "Ø§Ù„Ø­Ø¯",
+  "noActiveMission": "Ø§Ø®ØªØ± Ù…Ù‡Ù…Ø© ÙˆØ¬Ù‡Ù‘Ø²Ù‡Ø§ Ù…Ù† ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ù…Ù‡Ø§Ù….",
+  "confirmBtn": "ØªØ£ÙƒÙŠØ¯",
+  "rejectBtn": "Ø±ÙØ¶",
+  "radarLabel": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø±",
+  "vehiclesWord": "Ù…Ø±ÙƒØ¨Ø§Øª",
+  "locationDenied": "ØªÙ… Ø±ÙØ¶ Ø¥Ø°Ù† Ø§Ù„Ù…ÙˆÙ‚Ø¹.",
+  "cameraError": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ ØºÙŠØ± Ù…ØªØ§Ø­Ø©",
+  "videoSaved": "ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø¹Ù„Ù‰ Ø§Ù„Ù‡Ø§ØªÙ",
+  "anomalyTitle": "Ø¨Ø·Ø§Ù‚Ø© Ø§Ù„Ø¹ÙŠØ¨",
+  "savedOfflineHint": "Ù…Ø­ÙÙˆØ¸ Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "typeLabel": "Ù†ÙˆØ¹ Ø§Ù„Ø¹ÙŠØ¨",
+  "sideLabel": "Ø¬Ù‡Ø© Ø§Ù„Ø·Ø±ÙŠÙ‚",
+  "sideRight": "ÙŠÙ…ÙŠÙ†",
+  "sideLeft": "ÙŠØ³Ø§Ø±",
+  "sideMedian": "Ø§Ù„Ø­Ø§Ø¬Ø² Ø§Ù„ÙˆØ³Ø·ÙŠ",
+  "severityLabel": "Ø§Ù„Ø®Ø·ÙˆØ±Ø© Ø§Ù„Ù…Ù‚Ø¯Ù‘Ø±Ø©",
+  "sevLow": "Ø¶Ø¹ÙŠÙØ©",
+  "sevMedium": "Ù…ØªÙˆØ³Ø·Ø©",
+  "sevHigh": "Ø¹Ø§Ù„ÙŠØ©",
+  "commentLabel": "ØªØ¹Ù„ÙŠÙ‚",
+  "addPhoto": "Ø¥Ø¶Ø§ÙØ© ØµÙˆØ±Ø©",
+  "saveAnomaly": "Ø­ÙØ¸ Ø§Ù„Ø¹ÙŠØ¨",
+  "photosWord": "Ø§Ù„ØµÙˆØ±",
+  "speedsTitle": "Ù‚ÙŠØ§Ø³Ø§Øª Ø§Ù„Ø³Ø±Ø¹Ø©",
+  "speedsSubtitle": "Ø¨Ø§Ù„ØªØ¹Ø§ÙˆÙ† Ù…Ø¹ Ø§Ù„Ø­Ø±Ø³ Ø§Ù„ÙˆØ·Ù†ÙŠ Â· Ø±Ø§Ø¯Ø§Ø±",
+  "v85Caption": "V85 Â· Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„ØªÙŠ ÙŠÙ‚Ù„ Ø¹Ù†Ù‡Ø§ 85Ùª Ù…Ù† Ø§Ù„Ù…Ø±ÙƒØ¨Ø§Øª",
+  "meanLabel": "Ø§Ù„Ù…Ø¹Ø¯Ù„",
+  "maxLabel": "Ø§Ù„Ø£Ù‚ØµÙ‰",
+  "distributionTitle": "ØªÙˆØ²ÙŠØ¹ Ø§Ù„Ø³Ø±Ø¹Ø§Øª (ÙƒÙ…/Ø³)",
+  "newMeasure": "Ù‚ÙŠØ§Ø³ Ø¬Ø¯ÙŠØ¯ (ÙƒÙ…/Ø³)",
+  "addBtn": "Ø¥Ø¶Ø§ÙØ©",
+  "attachBtn": "ØªØ£ÙƒÙŠØ¯ ÙˆØ±Ø¨Ø· Ø¨Ø§Ù„Ù…Ù‚Ø·Ø¹",
+  "invalidSpeed": "Ø³Ø±Ø¹Ø© ØºÙŠØ± ØµØ§Ù„Ø­Ø© (5 Ø¥Ù„Ù‰ 200 ÙƒÙ…/Ø³)"
+}
+
+
+
+========== \lib\l10n\app_fr.arb ==========
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "RelevÃ©",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sÃ»res, relevÃ©es en un geste.",
+  "loginSubtitle": "TunRAP Lite Â· application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardÃ©s sur l'appareil : connexion possible sans rÃ©seau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "DÃ©connexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "Ã€ relever",
+  "statusDone": "TerminÃ©",
+  "statKm": "km relevÃ©s",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "DÃ©marrer le relevÃ©",
+  "segmentsWord": "segments",
+  "toSurveyKm": "Ã  relever",
+  "speedLimitLabel": "limite",
+  "offlineReadyTitle": "Mission prÃªte hors-ligne",
+  "offlineNotReadyTitle": "Mission non tÃ©lÃ©chargÃ©e",
+  "offlineHint": "Cartes, segments, relevÃ©s",
+  "downloadMission": "TÃ©lÃ©charger la mission",
+  "downloading": "TÃ©lÃ©chargement des cartesâ€¦",
+  "downloadFailed": "Ã‰chec du tÃ©lÃ©chargement (rÃ©seau ?)",
+  "checklistTitle": "CHECKLIST AVANT DÃ‰PART",
+  "chk1": "CamÃ©ra fixÃ©e, IA de dÃ©tection calibrÃ©e",
+  "chk2": "Cartes mÃ©moire vides",
+  "chk3": "Radar et agents prÃ©sents",
+  "chk4": "Gilets et Ã©quipements",
+  "chk5": "Batterie du tÃ©lÃ©phone > 80 %",
+  "startLabel": "DÃ©marrer",
+  "checkedLabel": "vÃ©rifiÃ©s",
+  "aiVision": "Vision IA",
+  "offlineBadge": "Hors-ligne",
+  "anomaliesFound": "Anomalies relevÃ©es",
+  "aiHint": "DÃ©tectÃ©es par l'IA, validÃ©es par l'agent",
+  "vehicleLabel": "VÃ‰HICULE",
+  "limitLabel": "LIMITE",
+  "noActiveMission": "Choisissez et prÃ©parez une mission dans l'onglet Missions.",
+  "confirmBtn": "Confirmer",
+  "rejectBtn": "Rejeter",
+  "radarLabel": "Radar",
+  "vehiclesWord": "vÃ©hicules",
+  "locationDenied": "Autorisation de localisation refusÃ©e.",
+  "cameraError": "CamÃ©ra indisponible",
+  "videoSaved": "VidÃ©o enregistrÃ©e sur le tÃ©lÃ©phone",
+  "anomalyTitle": "Fiche anomalie",
+  "savedOfflineHint": "enregistrÃ© hors-ligne",
+  "typeLabel": "TYPE D'ANOMALIE",
+  "sideLabel": "CÃ”TÃ‰ DE LA ROUTE",
+  "sideRight": "Droit",
+  "sideLeft": "Gauche",
+  "sideMedian": "Terre-plein",
+  "severityLabel": "GRAVITÃ‰ ESTIMÃ‰E",
+  "sevLow": "Faible",
+  "sevMedium": "Moyenne",
+  "sevHigh": "Ã‰levÃ©e",
+  "commentLabel": "COMMENTAIRE",
+  "addPhoto": "Ajouter une photo",
+  "saveAnomaly": "Enregistrer l'anomalie",
+  "photosWord": "PHOTOS",
+  "speedsTitle": "Mesures de vitesse",
+  "speedsSubtitle": "Avec la garde nationale Â· cinÃ©momÃ¨tre",
+  "v85Caption": "V85 Â· vitesse sous laquelle roulent 85 % des vÃ©hicules",
+  "meanLabel": "moyenne",
+  "maxLabel": "maximum",
+  "distributionTitle": "RÃ‰PARTITION DES VITESSES (KM/H)",
+  "newMeasure": "Nouvelle mesure (km/h)",
+  "addBtn": "Ajouter",
+  "attachBtn": "Valider et rattacher au segment",
+  "invalidSpeed": "Vitesse invalide (5 Ã  200 km/h)"
+}
+
+
+
+
+
+========== \test\speed_stats_test.dart ==========
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunrap_agent/features/survey/speed_stats.dart';
+
+void main() {
+  final s = SpeedStats([90, 60, 62, 65, 70, 71, 72, 75, 80, 85]);
+
+  test('V85, moyenne, min et max', () {
+    expect(s.n, 10);
+    expect(s.v85, 85);
+    expect(s.mean, 73);
+    expect(s.min, 60);
+    expect(s.max, 90);
+  });
+
+  test('histogramme par classes de 10 km/h', () {
+    final h = s.histogram();
+    expect(h.reduce((a, b) => a + b), 10);
+    expect(h[2], 3); // 60, 62, 65
+    expect(h[3], 4); // 70, 71, 72, 75 (classe 70-80)
+    expect(h[4], 2); // 80, 85
+    expect(h[5], 1); // 90
+  });
+
+  test('liste vide', () {
+    final e = SpeedStats([]);
+    expect(e.v85, 0);
+    expect(e.mean, 0);
+  });
+}
+

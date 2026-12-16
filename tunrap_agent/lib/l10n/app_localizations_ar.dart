@@ -138,4 +138,91 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get missionAlreadyDone =>
       'اكتملت هذه المهمة. يمكنك الاطلاع عليها فقط.';
+
+  @override
+  String get aiVision => 'الرؤية الاصطناعية';
+
+  @override
+  String get offlineBadge => 'دون اتصال';
+
+  @override
+  String get anomaliesFound => 'العيوب المسجلة';
+
+  @override
+  String get aiHint => 'مكتشفة بالذكاء الاصطناعي ومصادق عليها من العون';
+
+  @override
+  String get vehicleLabel => 'المركبة';
+
+  @override
+  String get limitLabel => 'الحد';
+
+  @override
+  String get noActiveMission => 'اختر مهمة وجهّزها من تبويب المهام.';
+
+  @override
+  String get confirmBtn => 'تأكيد';
+
+  @override
+  String get rejectBtn => 'رفض';
+
+  @override
+  String get radarLabel => 'الرادار';
+
+  @override
+  String get vehiclesWord => 'مركبات';
+
+  @override
+  String get locationDenied => 'تم رفض إذن الموقع.';
+
+  @override
+  String get cameraError => 'الكاميرا غير متاحة';
+
+  @override
+  String get videoSaved => 'تم حفظ الفيديو على الهاتف';
+
+  @override
+  String get anomalyTitle => 'بطاقة العيب';
+
+  @override
+  String get savedOfflineHint => 'محفوظ دون اتصال';
+
+  @override
+  String get typeLabel => 'نوع العيب';
+
+  @override
+  String get sideLabel => 'جهة الطريق';
+
+  @override
+  String get sideRight => 'يمين';
+
+  @override
+  String get sideLeft => 'يسار';
+
+  @override
+  String get sideMedian => 'الحاجز الوسطي';
+
+  @override
+  String get severityLabel => 'الخطورة المقدّرة';
+
+  @override
+  String get sevLow => 'ضعيفة';
+
+  @override
+  String get sevMedium => 'متوسطة';
+
+  @override
+  String get sevHigh => 'عالية';
+
+  @override
+  String get commentLabel => 'تعليق';
+
+  @override
+  String get addPhoto => 'إضافة صورة';
+
+  @override
+  String get saveAnomaly => 'حفظ العيب';
+
+  @override
+  String get photosWord => 'الصور';
 }

@@ -138,4 +138,92 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get missionAlreadyDone =>
       'Cette mission est terminée. Elle est disponible uniquement en consultation.';
+
+  @override
+  String get aiVision => 'Vision IA';
+
+  @override
+  String get offlineBadge => 'Hors-ligne';
+
+  @override
+  String get anomaliesFound => 'Anomalies relevées';
+
+  @override
+  String get aiHint => 'Détectées par l\'IA, validées par l\'agent';
+
+  @override
+  String get vehicleLabel => 'VÉHICULE';
+
+  @override
+  String get limitLabel => 'LIMITE';
+
+  @override
+  String get noActiveMission =>
+      'Choisissez et préparez une mission dans l\'onglet Missions.';
+
+  @override
+  String get confirmBtn => 'Confirmer';
+
+  @override
+  String get rejectBtn => 'Rejeter';
+
+  @override
+  String get radarLabel => 'Radar';
+
+  @override
+  String get vehiclesWord => 'véhicules';
+
+  @override
+  String get locationDenied => 'Autorisation de localisation refusée.';
+
+  @override
+  String get cameraError => 'Caméra indisponible';
+
+  @override
+  String get videoSaved => 'Vidéo enregistrée sur le téléphone';
+
+  @override
+  String get anomalyTitle => 'Fiche anomalie';
+
+  @override
+  String get savedOfflineHint => 'enregistré hors-ligne';
+
+  @override
+  String get typeLabel => 'TYPE D\'ANOMALIE';
+
+  @override
+  String get sideLabel => 'CÔTÉ DE LA ROUTE';
+
+  @override
+  String get sideRight => 'Droit';
+
+  @override
+  String get sideLeft => 'Gauche';
+
+  @override
+  String get sideMedian => 'Terre-plein';
+
+  @override
+  String get severityLabel => 'GRAVITÉ ESTIMÉE';
+
+  @override
+  String get sevLow => 'Faible';
+
+  @override
+  String get sevMedium => 'Moyenne';
+
+  @override
+  String get sevHigh => 'Élevée';
+
+  @override
+  String get commentLabel => 'COMMENTAIRE';
+
+  @override
+  String get addPhoto => 'Ajouter une photo';
+
+  @override
+  String get saveAnomaly => 'Enregistrer l\'anomalie';
+
+  @override
+  String get photosWord => 'PHOTOS';
 }

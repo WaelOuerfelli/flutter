@@ -1,0 +1,1242 @@
+﻿# ETAPE 6 - C:\Users\wael\Desktop\2 ing\rse\tunrap_lot1_guide\etapes (2 - 12)\etape_06_releve_a4
+
+
+========== \README.md ==========
+# Ã‰tape 6 â€“ A4 RelevÃ© : vidÃ©o + GPS + PK + dÃ©tections IA â€“ BF04, BF05
+
+**Objectif** : l'Ã©cran central de l'app. Il filme, suit la position GPS, calcule le **PK** en continu, reÃ§oit des dÃ©tections de dÃ©fauts (ici **simulÃ©es** par un `MockDetector`), laisse l'agent **confirmer ou rejeter**, et enregistre tout en base.
+
+## Ã€ faire
+
+1. DÃ©pendances :
+   ```bash
+   flutter pub add camera geolocator wakelock_plus
+   ```
+2. **Android** â€“ `android/app/src/main/AndroidManifest.xml`, avant `<application>` :
+   ```xml
+   <uses-permission android:name="android.permission.CAMERA"/>
+   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+   ```
+   `minSdk = 24` dans `android/app/build.gradle(.kts)` (dÃ©jÃ  fait Ã  l'Ã©tape 3).
+3. **iOS** (si tu testes dessus) â€“ `ios/Runner/Info.plist` :
+   ```xml
+   <key>NSCameraUsageDescription</key><string>Filmer le tronÃ§on Ã  relever</string>
+   <key>NSLocationWhenInUseUsageDescription</key><string>Calculer le point kilomÃ©trique</string>
+   ```
+4. Copie ce dossier dans le projet, puis `flutter gen-l10n` et `flutter run` (de prÃ©fÃ©rence sur un **vrai tÃ©lÃ©phone**).
+
+## Validation
+
+- Depuis A3, aprÃ¨s tÃ©lÃ©chargement et checklist : le bouton DÃ©marrer mÃ¨ne Ã  l'Ã©cran RelevÃ© avec l'aperÃ§u camÃ©ra.
+- Bouton rouge : l'enregistrement dÃ©marre (chrono REC), le PK, la vitesse et la limite s'affichent. Toutes les ~8 s, une **dÃ©tection simulÃ©e** apparaÃ®t (cadre rouge sur l'image + carte avec âœ• / âœ“).
+  - âœ“ **Confirmer** : le compteur du type correspondant augmente (et l'anomalie est crÃ©Ã©e avec `source = ia` et ton matricule).
+  - âœ• **Rejeter** : la dÃ©tection est marquÃ©e rejetÃ©e (utile pour amÃ©liorer le modÃ¨le).
+- Rebouton rouge : la vidÃ©o est copiÃ©e dans le stockage de l'app et ajoutÃ©e Ã  la file d'envoi (Ã©tape 9). Un message Â« VidÃ©o enregistrÃ©e Â» apparaÃ®t.
+- Sans GPS rÃ©el (Ã©mulateur) : Android Studio > Extended controls > Location > charge un itinÃ©raire (GPX) autour de 33.6, 10.3 pour voir le PK avancer.
+- Toucher une tuile de type d'anomalie ouvre l'Ã©cran provisoire A5 (Ã©tape 7).
+- `flutter test` : le test du calcul de PK passe.
+
+## Comment c'est conÃ§u
+
+- `DefectDetector` est une **interface** : `MockDetector` aujourd'hui, `TfliteDetector` Ã  l'Ã©tape 11. L'Ã©cran ne change pas.
+- Un mÃªme dÃ©faut n'est pas re-proposÃ© dans les 20 m (anti-doublon).
+- Le PK est une **projection** sur la droite dÃ©part â†’ arrivÃ©e (dÃ©mo). Avec la gÃ©omÃ©trie rÃ©elle du Lot 2, seule `PkService.estimate` change.
+- Bouton camÃ©ra (en bas Ã  gauche) : crÃ©e une anomalie manuelle au PK courant. Le bouton micro de la maquette (note vocale) n'est pas dans les besoins BF et n'est pas implÃ©mentÃ©.
+
+
+
+========== \lib\core\domain\anomaly_type.dart ==========
+/// Types d'anomalies de l'Ã©cran A4 (libellÃ©s FR / AR).
+/// On stocke `name` en base (ex. 'fishtail'). L'ordre doit rester celui de labels.txt du modÃ¨le IA (Ã©tape 11).
+enum AnomalyType {
+  fishtail('Queue de carpe', 'Ù†Ù‡Ø§ÙŠØ© Ø­Ø§Ø¬Ø² Ø¨Ø´ÙƒÙ„ Ø°ÙŠÙ„ Ø³Ù…ÙƒØ©'),
+  unconnectedRail('GlissiÃ¨re non raccordÃ©e', 'Ø­Ø§Ø¬Ø² Ø£Ù…Ø§Ù† ØºÙŠØ± Ù…ÙˆØµÙˆÙ„'),
+  obstacle5m('Obstacle Ã  moins de 5 m', 'Ø¹Ø§Ø¦Ù‚ Ø¹Ù„Ù‰ Ø¨Ø¹Ø¯ Ø£Ù‚Ù„ Ù…Ù† 5 Ù…'),
+  unpavedShoulder('Accotement non revÃªtu', 'Ø­Ø§ÙØ© Ø·Ø±ÙŠÙ‚ ØºÙŠØ± Ù…Ø¹Ø¨Ù‘Ø¯Ø©'),
+  longCrossing('TraversÃ©e de plus de 12 m', 'Ø¹Ø¨ÙˆØ± ÙŠØªØ¬Ø§ÙˆØ² 12 Ù…'),
+  leftTurnFromRight('Tourne-Ã -gauche par la droite', 'Ù…Ù†Ø¹Ø·Ù Ù„Ù„ÙŠØ³Ø§Ø± Ø¹Ø¨Ø± Ø§Ù„ÙŠÙ…ÙŠÙ†');
+
+  const AnomalyType(this.fr, this.ar);
+  final String fr;
+  final String ar;
+
+  String get code => name;
+  String label(String lang) => lang == 'ar' ? ar : fr;
+  static AnomalyType fromCode(String c) => values.byName(c);
+}
+
+
+
+========== \lib\core\router\app_router.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/auth/login_screen.dart';
+import '../../features/missions/missions_screen.dart';
+import '../../features/missions/prepare_screen.dart';
+import '../../features/survey/survey_screen.dart';
+import '../../features/auth/session.dart';
+import '../../l10n/app_localizations.dart';
+
+Widget _todo(String label) => Scaffold(body: Center(child: Text(label)));
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final session = ValueNotifier<String?>(ref.read(sessionProvider));
+  ref.listen<String?>(sessionProvider, (_, next) => session.value = next);
+  ref.onDispose(session.dispose);
+
+  return GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (context, state) {
+      final loggedIn = ref.read(sessionProvider) != null;
+      final atLogin = state.matchedLocation == '/login';
+      if (!loggedIn) return atLogin ? null : '/login';
+      if (atLogin) return '/missions';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/mission/:id/prepare', builder: (_, st) => PrepareScreen(missionId: st.pathParameters['id']!)),
+      GoRoute(path: '/anomaly', builder: (_, st) => _todo('A5 Fiche anomalie (Ã©tape 7)')),
+      GoRoute(path: '/speeds', builder: (_, __) => _todo('A6 Vitesses (Ã©tape 8)')),
+      GoRoute(path: '/works/:id', builder: (_, st) => _todo('A8 Preuve (Ã©tape 10)')),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/missions', builder: (_, __) => const MissionsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/survey', builder: (_, __) => const SurveyScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/sync', builder: (_, __) => _todo('A7 Synchronisation (Ã©tape 9)')),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/works', builder: (_, __) => _todo('Travaux (Ã©tape 10)')),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.list_alt), label: t.tabMissions),
+          NavigationDestination(icon: const Icon(Icons.videocam_outlined), label: t.tabSurvey),
+          NavigationDestination(icon: const Icon(Icons.sync), label: t.tabSync),
+          NavigationDestination(icon: const Icon(Icons.image_outlined), label: t.tabWorks),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\features\survey\anomaly_draft.dart ==========
+import '../../core/domain/anomaly_type.dart';
+
+/// DonnÃ©es transmises Ã  la fiche anomalie (A5) : oÃ¹ et quoi.
+class AnomalyDraft {
+  const AnomalyDraft({
+    required this.missionId,
+    required this.pk,
+    required this.segmentIndex,
+    this.type,
+  });
+  final String missionId;
+  final int pk; // mÃ¨tres
+  final int segmentIndex;
+  final AnomalyType? type;
+}
+
+
+
+========== \lib\features\survey\detector.dart ==========
+import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show Rect;
+import 'package:camera/camera.dart';
+import '../../core/domain/anomaly_type.dart';
+
+/// Un dÃ©faut proposÃ© par l'IA. [box] est normalisÃ© (0..1) dans l'image affichÃ©e.
+class DetectedDefect {
+  const DetectedDefect({
+    required this.type,
+    required this.confidence,
+    required this.box,
+  });
+  final AnomalyType type;
+  final double confidence;
+  final Rect box;
+}
+
+/// Contrat entre l'app (Lot 1) et le modÃ¨le (Lot 5).
+abstract class DefectDetector {
+  Stream<DetectedDefect> get stream;
+
+  /// [camera] sert au vrai modÃ¨le (flux d'images). Le mock l'ignore.
+  Future<void> start(CameraController? camera);
+  Future<void> stop();
+}
+
+/// Simule des dÃ©tections toutes les 8 secondes (pour dÃ©velopper sans modÃ¨le).
+class MockDetector implements DefectDetector {
+  final _rnd = Random();
+  final _out = StreamController<DetectedDefect>.broadcast();
+  Timer? _timer;
+
+  @override
+  Stream<DetectedDefect> get stream => _out.stream;
+
+  @override
+  Future<void> start(CameraController? camera) async {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      _out.add(DetectedDefect(
+        type: AnomalyType.values[_rnd.nextInt(AnomalyType.values.length)],
+        confidence: 0.75 + _rnd.nextDouble() * 0.2,
+        box: const Rect.fromLTWH(0.52, 0.38, 0.22, 0.16),
+      ));
+    });
+  }
+
+  @override
+  Future<void> stop() async => _timer?.cancel();
+}
+
+
+
+========== \lib\features\survey\detector_provider.dart ==========
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'detector.dart';
+
+/// Ã‰tape 6 : dÃ©tecteur simulÃ©. L'Ã©tape 11 remplace ce fichier pour brancher le vrai modÃ¨le.
+final detectorProvider = Provider<DefectDetector>((ref) {
+  final d = MockDetector();
+  ref.onDispose(d.stop);
+  return d;
+});
+
+
+
+========== \lib\features\survey\pk_service.dart ==========
+import '../../core/db/app_database.dart';
+
+/// Calcule le PK (en mÃ¨tres) et l'indice de segment (100 m) Ã  partir de la position GPS.
+/// Version dÃ©mo : projection sur la droite dÃ©part -> arrivÃ©e.
+class PkService {
+  PkService({
+    required this.fromPk,
+    required this.toPk,
+    required this.startLat,
+    required this.startLng,
+    required this.endLat,
+    required this.endLng,
+    required this.totalSegments,
+  });
+
+  factory PkService.fromMission(Mission m) => PkService(
+        fromPk: m.fromPk,
+        toPk: m.toPk,
+        startLat: m.startLat,
+        startLng: m.startLng,
+        endLat: m.endLat,
+        endLng: m.endLng,
+        totalSegments: m.totalSegments,
+      );
+
+  final int fromPk, toPk, totalSegments;
+  final double startLat, startLng, endLat, endLng;
+
+  int estimate(double lat, double lng) {
+    final dx = endLng - startLng, dy = endLat - startLat;
+    final len2 = dx * dx + dy * dy;
+    if (len2 == 0) return fromPk;
+    final t =
+        (((lng - startLng) * dx + (lat - startLat) * dy) / len2).clamp(0.0, 1.0);
+    return (fromPk + t * (toPk - fromPk)).round();
+  }
+
+  int segmentIndex(int pk) =>
+      ((pk - fromPk) ~/ 100).clamp(0, totalSegments - 1);
+}
+
+
+
+========== \lib\features\survey\radar_row.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/theme/app_theme.dart';
+import '../../l10n/app_localizations.dart';
+
+/// Ligne Â« Radar Â» de l'Ã©cran A4. Version simple (Ã©tape 6) ; l'Ã©tape 8 la remplace pour afficher la V85.
+class RadarRow extends ConsumerWidget {
+  const RadarRow({super.key, required this.missionId});
+  final String missionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = AppLocalizations.of(context)!;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        dense: true,
+        leading: const Icon(Icons.speed, color: AppColors.indigo),
+        title: Text(t.radarLabel),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push('/speeds'),
+      ),
+    );
+  }
+}
+
+
+
+========== \lib\features\survey\survey_controller.dart ==========
+import 'dart:async';
+import 'dart:math';
+import 'package:camera/camera.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+import '../../core/domain/anomaly_type.dart';
+import '../auth/session.dart';
+import 'detector.dart';
+import 'detector_provider.dart';
+import 'pk_service.dart';
+import 'survey_state.dart';
+
+class SurveyController extends Notifier<SurveyState> {
+  StreamSubscription<Position>? _pos;
+  StreamSubscription<DetectedDefect>? _det;
+  Timer? _timer;
+  Mission? _mission;
+  PkService? _pkService;
+  int? _pendingId;
+  final _lastPkByType = <AnomalyType, int>{};
+
+  AppDatabase get _db => ref.read(databaseProvider);
+
+  @override
+  SurveyState build() {
+    ref.onDispose(_cancelAll);
+    return const SurveyState();
+  }
+
+  void _cancelAll() {
+    _pos?.cancel();
+    _det?.cancel();
+    _timer?.cancel();
+  }
+
+  /// DÃ©marre le suivi GPS, le chrono et le dÃ©tecteur. false si la localisation est refusÃ©e.
+  Future<bool> start(Mission m, CameraController? cam) async {
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.denied ||
+        perm == LocationPermission.deniedForever) {
+      return false;
+    }
+
+    _mission = m;
+    _pkService = PkService.fromMission(m);
+    _lastPkByType.clear();
+    state = const SurveyState(recording: true);
+    await WakelockPlus.enable();
+
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => state =
+          state.copyWith(elapsed: state.elapsed + const Duration(seconds: 1)),
+    );
+    _pos = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best, distanceFilter: 5),
+    ).listen(_onPosition);
+
+    final detector = ref.read(detectorProvider);
+    _det = detector.stream.listen(_onDefect);
+    await detector.start(cam);
+
+    await (_db.update(_db.missions)..where((x) => x.id.equals(m.id)))
+        .write(const MissionsCompanion(status: Value('inProgress')));
+    return true;
+  }
+
+  Future<void> stop() async {
+    _cancelAll();
+    await ref.read(detectorProvider).stop();
+    await WakelockPlus.disable();
+    state = state.copyWith(recording: false, clearPending: true);
+  }
+
+  Future<void> _onPosition(Position p) async {
+    final m = _mission, svc = _pkService;
+    if (m == null || svc == null) return;
+    final pk = svc.estimate(p.latitude, p.longitude);
+    final seg = svc.segmentIndex(pk);
+    state = state.copyWith(pk: pk, segment: seg, speedKmh: max(0, p.speed * 3.6));
+
+    await _db.into(_db.gpsPoints).insert(GpsPointsCompanion.insert(
+          missionId: m.id,
+          lat: p.latitude,
+          lng: p.longitude,
+          pk: pk,
+          ts: DateTime.now(),
+        ));
+
+    // Avancement : un segment est "relevÃ©" quand on l'a atteint.
+    if (seg + 1 > m.doneSegments) {
+      _mission = m.copyWith(doneSegments: seg + 1);
+      await (_db.update(_db.missions)..where((x) => x.id.equals(m.id)))
+          .write(MissionsCompanion(doneSegments: Value(seg + 1)));
+    }
+  }
+
+  Future<void> _onDefect(DetectedDefect d) async {
+    final pk = state.pk;
+    if (pk == null || state.pending != null || _mission == null) return;
+    final last = _lastPkByType[d.type];
+    if (last != null && (pk - last).abs() < 20) return; // anti-doublon (20 m)
+    _lastPkByType[d.type] = pk;
+
+    _pendingId = await _db.into(_db.detections).insert(
+          DetectionsCompanion.insert(
+            missionId: _mission!.id,
+            pk: pk,
+            type: d.type.code,
+            confidence: d.confidence,
+            frameMs: state.elapsed.inMilliseconds,
+            createdAt: DateTime.now(),
+          ),
+        );
+    state = state.copyWith(
+        pending: d, detectionCount: state.detectionCount + 1);
+  }
+
+  Future<void> _setDetectionStatus(int id, String status) =>
+      (_db.update(_db.detections)..where((x) => x.id.equals(id)))
+          .write(DetectionsCompanion(status: Value(status)));
+
+  /// BF05 : l'agent confirme -> anomalie crÃ©Ã©e (source IA, validÃ©e par l'agent).
+  Future<void> confirm() async {
+    final d = state.pending, id = _pendingId, m = _mission;
+    if (d == null || id == null || m == null) return;
+    await _setDetectionStatus(id, 'confirmed');
+    await _db.into(_db.anomalies).insert(AnomaliesCompanion.insert(
+          missionId: m.id,
+          segmentIndex: state.segment ?? 0,
+          pk: state.pk ?? m.fromPk,
+          type: d.type.code,
+          source: 'ia',
+          validatedBy: ref.read(sessionProvider) ?? '',
+          createdAt: DateTime.now(),
+        ));
+    state = state.copyWith(clearPending: true);
+  }
+
+  /// BF05 : l'agent rejette -> on garde la trace (sert Ã  amÃ©liorer le modÃ¨le).
+  Future<void> reject() async {
+    final id = _pendingId;
+    if (id == null) return;
+    await _setDetectionStatus(id, 'rejected');
+    state = state.copyWith(clearPending: true);
+  }
+}
+
+final surveyProvider =
+    NotifierProvider<SurveyController, SurveyState>(SurveyController.new);
+
+
+
+========== \lib\features\survey\survey_providers.dart ==========
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/db/providers.dart';
+
+/// Nombre d'anomalies par type pour une mission : { 'fishtail': 3, ... }.
+final anomalyCountsProvider =
+    StreamProvider.family<Map<String, int>, String>((ref, missionId) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.anomalies)..where((a) => a.missionId.equals(missionId)))
+      .watch()
+      .map((rows) {
+    final out = <String, int>{};
+    for (final a in rows) {
+      out[a.type] = (out[a.type] ?? 0) + 1;
+    }
+    return out;
+  });
+});
+
+
+
+========== \lib\features\survey\survey_screen.dart ==========
+import 'dart:io';
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/db/app_database.dart';
+import '../../core/domain/anomaly_type.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/pk.dart';
+import '../../l10n/app_localizations.dart';
+import '../missions/missions_providers.dart';
+import '../missions/prepare_providers.dart';
+import 'anomaly_draft.dart';
+import 'detector.dart';
+import 'radar_row.dart';
+import 'survey_controller.dart';
+import 'survey_providers.dart';
+import 'video_repository.dart';
+
+class SurveyScreen extends ConsumerStatefulWidget {
+  const SurveyScreen({super.key});
+
+  @override
+  ConsumerState<SurveyScreen> createState() => _SurveyScreenState();
+}
+
+class _SurveyScreenState extends ConsumerState<SurveyScreen> {
+  CameraController? _cam;
+  bool _cameraFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCamera();
+  }
+
+  @override
+  void dispose() {
+    _cam?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initCamera() async {
+    try {
+      final cams = await availableCameras();
+      final back = cams.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => cams.first,
+      );
+      final c = CameraController(
+        back,
+        ResolutionPreset.high,
+        enableAudio: false,
+        imageFormatGroup:
+            Platform.isAndroid ? ImageFormatGroup.yuv420 : ImageFormatGroup.bgra8888,
+      );
+      await c.initialize();
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
+      setState(() => _cam = c);
+    } catch (_) {
+      if (mounted) setState(() => _cameraFailed = true);
+    }
+  }
+
+  Future<void> _toggleRecording(Mission m) async {
+    final cam = _cam;
+    if (cam == null || !cam.value.isInitialized) return;
+    final ctrl = ref.read(surveyProvider.notifier);
+    final t = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (!ref.read(surveyProvider).recording) {
+      final ok = await ctrl.start(m, cam);
+      if (!ok) {
+        messenger.showSnackBar(SnackBar(content: Text(t.locationDenied)));
+        return;
+      }
+      await cam.startVideoRecording();
+    } else {
+      final file = await cam.stopVideoRecording();
+      await ctrl.stop();
+      await ref.read(videoRepositoryProvider).saveRecording(m.id, file);
+      messenger.showSnackBar(SnackBar(content: Text(t.videoSaved)));
+    }
+  }
+
+  void _openAnomaly(Mission m, AnomalyType? type) {
+    final st = ref.read(surveyProvider);
+    context.push(
+      '/anomaly',
+      extra: AnomalyDraft(
+        missionId: m.id,
+        pk: st.pk ?? m.fromPk,
+        segmentIndex: st.segment ?? 0,
+        type: type,
+      ),
+    );
+  }
+
+  String _hms(Duration d) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    final lang = Localizations.localeOf(context).languageCode;
+    final missionId = ref.watch(activeMissionProvider);
+
+    if (missionId == null) {
+      return SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Text(t.noActiveMission, textAlign: TextAlign.center),
+          ),
+        ),
+      );
+    }
+    final mission = ref.watch(missionByIdProvider(missionId)).value;
+    if (mission == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final st = ref.watch(surveyProvider);
+    final counts =
+        ref.watch(anomalyCountsProvider(missionId)).value ?? const <String, int>{};
+    final totalAnomalies = counts.values.fold<int>(0, (a, b) => a + b);
+
+    return Column(
+      children: [
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _preview(t),
+              if (st.pending != null)
+                Positioned.fill(child: _BoxOverlay(defect: st.pending!)),
+              // Barre du haut
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            _Chip(
+                              text:
+                                  '${mission.route} Â· ${t.segmentsWord} ${(st.segment ?? 0) + 1} / ${mission.totalSegments}',
+                            ),
+                            const Spacer(),
+                            _Chip(text: t.offlineBadge, color: Colors.orange),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            if (st.recording)
+                              _Chip(
+                                  text: 'REC ${_hms(st.elapsed)}',
+                                  color: Colors.red),
+                            const SizedBox(width: 6),
+                            _Chip(
+                                text:
+                                    '${t.aiVision} Â· ${st.detectionCount}',
+                                color: AppColors.indigo),
+                          ],
+                        ),
+                        if (st.pending != null) ...[
+                          const SizedBox(height: 8),
+                          _DetectionCard(
+                            defect: st.pending!,
+                            lang: lang,
+                            pk: st.pk ?? mission.fromPk,
+                            onConfirm: () =>
+                                ref.read(surveyProvider.notifier).confirm(),
+                            onReject: () =>
+                                ref.read(surveyProvider.notifier).reject(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // Infos PK / vÃ©hicule / limite
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: 10,
+                child: Row(
+                  children: [
+                    _Mini(
+                        label: 'PK',
+                        value: st.pk == null ? '--' : formatPk(st.pk!)),
+                    const SizedBox(width: 6),
+                    _Mini(
+                        label: t.vehicleLabel,
+                        value: '${st.speedKmh.round()} km/h'),
+                    const SizedBox(width: 6),
+                    _Mini(
+                        label: t.limitLabel,
+                        value: '${mission.speedLimit} km/h'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Panneau du bas
+        Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.5),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(t.anomaliesFound,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 15)),
+                            Text(t.aiHint,
+                                style: const TextStyle(
+                                    fontSize: 11, color: Colors.black54)),
+                          ],
+                        ),
+                      ),
+                      _Chip(
+                          text: '$totalAnomalies',
+                          color: AppColors.indigo),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  GridView.count(
+                    crossAxisCount: 3,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 1.45,
+                    children: [
+                      for (final type in AnomalyType.values)
+                        _TypeTile(
+                          label: type.label(lang),
+                          count: counts[type.code] ?? 0,
+                          onTap: () => _openAnomaly(mission, type),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  RadarRow(missionId: missionId),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      IconButton.outlined(
+                        iconSize: 28,
+                        onPressed: () => _openAnomaly(mission, null),
+                        icon: const Icon(Icons.photo_camera_outlined),
+                      ),
+                      GestureDetector(
+                        onTap: () => _toggleRecording(mission),
+                        child: Container(
+                          width: 72,
+                          height: 72,
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.red, width: 3),
+                          ),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            decoration: BoxDecoration(
+                              color: Colors.red,
+                              borderRadius:
+                                  BorderRadius.circular(st.recording ? 8 : 32),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 48),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _preview(AppLocalizations t) {
+    final c = _cam;
+    if (_cameraFailed) {
+      return ColoredBox(
+        color: Colors.black,
+        child: Center(
+            child: Text(t.cameraError,
+                style: const TextStyle(color: Colors.white))),
+      );
+    }
+    if (c == null || !c.value.isInitialized) {
+      return const ColoredBox(
+          color: Colors.black,
+          child: Center(child: CircularProgressIndicator()));
+    }
+    final size = c.value.previewSize!;
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: size.height, // l'aperÃ§u est en paysage : on inverse pour le portrait
+          height: size.width,
+          child: CameraPreview(c),
+        ),
+      ),
+    );
+  }
+}
+
+class _BoxOverlay extends StatelessWidget {
+  const _BoxOverlay({required this.defect});
+  final DetectedDefect defect;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, c) => Stack(
+          children: [
+            Positioned(
+              left: defect.box.left * c.maxWidth,
+              top: defect.box.top * c.maxHeight,
+              width: defect.box.width * c.maxWidth,
+              height: defect.box.height * c.maxHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.redAccent, width: 3),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _DetectionCard extends StatelessWidget {
+  const _DetectionCard({
+    required this.defect,
+    required this.lang,
+    required this.pk,
+    required this.onConfirm,
+    required this.onReject,
+  });
+  final DetectedDefect defect;
+  final String lang;
+  final int pk;
+  final VoidCallback onConfirm, onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context)!;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xE60F1B3D),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_awesome, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('IA Â· ${defect.type.label(lang)}',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600)),
+                Text(
+                    '${(defect.confidence * 100).round()} % Â· PK ${formatPk(pk)}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: t.rejectBtn,
+            onPressed: onReject,
+            icon: const Icon(Icons.close, color: Colors.white),
+          ),
+          IconButton.filled(
+            tooltip: t.confirmBtn,
+            onPressed: onConfirm,
+            icon: const Icon(Icons.check),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.text, this.color = const Color(0xCC0F1B3D)});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration:
+            BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
+        child: Text(text,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+      );
+}
+
+class _Mini extends StatelessWidget {
+  const _Mini({required this.label, required this.value});
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xCC0F1B3D),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label,
+                  style: const TextStyle(color: Colors.white60, fontSize: 10)),
+              Text(value,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _TypeTile extends StatelessWidget {
+  const _TypeTile(
+      {required this.label, required this.count, required this.onTap});
+  final String label;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: count > 0 ? const Color(0xFFEEF0FF) : AppColors.bg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.topEnd,
+                child: CircleAvatar(
+                  radius: 10,
+                  backgroundColor: AppColors.indigo,
+                  child: Text('$count',
+                      style: const TextStyle(color: Colors.white, fontSize: 11)),
+                ),
+              ),
+              const Spacer(),
+              Text(label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, height: 1.15)),
+            ],
+          ),
+        ),
+      );
+}
+
+
+
+========== \lib\features\survey\survey_state.dart ==========
+import 'detector.dart';
+
+class SurveyState {
+  const SurveyState({
+    this.recording = false,
+    this.elapsed = Duration.zero,
+    this.pk,
+    this.segment,
+    this.speedKmh = 0,
+    this.pending,
+    this.detectionCount = 0,
+  });
+
+  final bool recording;
+  final Duration elapsed;
+  final int? pk; // mÃ¨tres
+  final int? segment; // indice de segment de 100 m
+  final double speedKmh; // vitesse du vÃ©hicule (GPS)
+  final DetectedDefect? pending; // dÃ©tection en attente de confirmation
+  final int detectionCount;
+
+  SurveyState copyWith({
+    bool? recording,
+    Duration? elapsed,
+    int? pk,
+    int? segment,
+    double? speedKmh,
+    DetectedDefect? pending,
+    bool clearPending = false,
+    int? detectionCount,
+  }) =>
+      SurveyState(
+        recording: recording ?? this.recording,
+        elapsed: elapsed ?? this.elapsed,
+        pk: pk ?? this.pk,
+        segment: segment ?? this.segment,
+        speedKmh: speedKmh ?? this.speedKmh,
+        pending: clearPending ? null : (pending ?? this.pending),
+        detectionCount: detectionCount ?? this.detectionCount,
+      );
+}
+
+
+
+========== \lib\features\survey\video_repository.dart ==========
+import 'dart:io';
+import 'package:camera/camera.dart' show XFile;
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import '../../core/db/app_database.dart';
+import '../../core/db/providers.dart';
+
+class VideoRepository {
+  VideoRepository(this._db);
+  final AppDatabase _db;
+
+  /// Copie la vidÃ©o dans le stockage de l'app et l'ajoute Ã  la file d'envoi.
+  Future<void> saveRecording(String missionId, XFile file) async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dest = p.join(docs.path, 'videos',
+        '${missionId}_${DateTime.now().millisecondsSinceEpoch}.mp4');
+    await Directory(p.dirname(dest)).create(recursive: true);
+    await File(file.path).copy(dest);
+    await File(file.path).delete();
+    final size = await File(dest).length();
+    await _db.into(_db.syncItems).insert(SyncItemsCompanion.insert(
+          missionId: missionId,
+          kind: 'video',
+          totalBytes: size,
+          detail: Value(p.basename(dest)),
+          filePath: Value(dest),
+        ));
+  }
+}
+
+final videoRepositoryProvider =
+    Provider<VideoRepository>((ref) => VideoRepository(ref.watch(databaseProvider)));
+
+
+
+========== \lib\l10n\app_ar.arb ==========
+{
+  "@@locale": "ar",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Ø§Ù„Ù…Ù‡Ø§Ù…",
+  "tabSurvey": "Ø§Ù„Ù…Ø³Ø­",
+  "tabSync": "Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©",
+  "tabWorks": "Ø§Ù„Ø£Ø´ØºØ§Ù„",
+  "login": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„",
+  "badge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„",
+  "pin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ",
+  "myMissions": "Ù…Ù‡Ø§Ù…ÙŠ",
+  "loginTitle": "Ø·Ø±Ù‚ Ø£ÙƒØ«Ø± Ø£Ù…Ø§Ù†Ù‹Ø§ØŒ ØªÙÙ…Ø³Ø­ Ø¨Ù„Ù…Ø³Ø© ÙˆØ§Ø­Ø¯Ø©.",
+  "loginSubtitle": "TunRAP Lite Â· ØªØ·Ø¨ÙŠÙ‚ Ø¹ÙˆÙ† Ø§Ù„Ù…ÙŠØ¯Ø§Ù† â€“ Ø§Ù„Ù…Ø±ØµØ¯ Ø§Ù„ÙˆØ·Ù†ÙŠ Ù„Ø³Ù„Ø§Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±",
+  "offlineNote": "Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ø­ÙÙˆØ¸Ø© Ø¹Ù„Ù‰ Ø§Ù„Ø¬Ù‡Ø§Ø²: Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ù…ÙƒÙ† Ø¯ÙˆÙ† Ø´Ø¨ÙƒØ©",
+  "errBadge": "Ø±Ù‚Ù… Ø§Ù„ØªØ³Ø¬ÙŠÙ„ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ",
+  "errPin": "Ø§Ù„Ø±Ù…Ø² Ø§Ù„Ø³Ø±ÙŠ ØºÙŠØ± ØµØ­ÙŠØ­",
+  "logout": "ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬",
+  "missionsToday": "Ù…Ù‡Ø§Ù… Ø§Ù„ÙŠÙˆÙ…",
+  "statusInProgress": "Ø¬Ø§Ø±ÙŠØ©",
+  "statusToDo": "Ù„Ù„Ù…Ø³Ø­",
+  "statusDone": "Ù…Ù†ØªÙ‡ÙŠØ©",
+  "statKm": "ÙƒÙ… Ù…Ù…Ø³ÙˆØ­Ø©",
+  "statAnomalies": "Ø¹ÙŠÙˆØ¨",
+  "statMissions": "Ù…Ù‡Ø§Ù…",
+  "startSurveyBtn": "Ø¨Ø¯Ø¡ Ø§Ù„Ù…Ø³Ø­",
+  "segmentsWord": "Ù…Ù‚Ø§Ø·Ø¹",
+  "toSurveyKm": "Ù„Ù„Ù…Ø³Ø­",
+  "speedLimitLabel": "Ø§Ù„Ø³Ø±Ø¹Ø© Ø§Ù„Ù‚ØµÙˆÙ‰",
+  "offlineReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© Ø¬Ø§Ù‡Ø²Ø© Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "offlineNotReadyTitle": "Ø§Ù„Ù…Ù‡Ù…Ø© ØºÙŠØ± Ù…Ø­Ù…Ù‘Ù„Ø©",
+  "offlineHint": "Ø§Ù„Ø®Ø±Ø§Ø¦Ø· ÙˆØ§Ù„Ù…Ù‚Ø§Ø·Ø¹ ÙˆØ§Ù„Ù‚ÙŠØ§Ø³Ø§Øª",
+  "downloadMission": "ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ù…Ù‡Ù…Ø©",
+  "downloading": "Ø¬Ø§Ø±Ù ØªØ­Ù…ÙŠÙ„ Ø§Ù„Ø®Ø±Ø§Ø¦Ø·â€¦",
+  "downloadFailed": "ÙØ´Ù„ Ø§Ù„ØªØ­Ù…ÙŠÙ„ (Ø§Ù„Ø´Ø¨ÙƒØ©ØŸ)",
+  "checklistTitle": "Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ØªØ­Ù‚Ù‚ Ù‚Ø¨Ù„ Ø§Ù„Ø§Ù†Ø·Ù„Ø§Ù‚",
+  "chk1": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ Ù…Ø«Ø¨ØªØ© ÙˆÙ†Ù…ÙˆØ°Ø¬ Ø§Ù„ÙƒØ´Ù Ù…Ø¹Ø§ÙŠØ±",
+  "chk2": "Ø¨Ø·Ø§Ù‚Ø§Øª Ø§Ù„Ø°Ø§ÙƒØ±Ø© ÙØ§Ø±ØºØ©",
+  "chk3": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø± ÙˆØ§Ù„Ø£Ø¹ÙˆØ§Ù† Ø­Ø§Ø¶Ø±ÙˆÙ†",
+  "chk4": "Ø§Ù„Ø³ØªØ±Ø§Øª ÙˆØ§Ù„Ù…Ø¹Ø¯Ø§Øª",
+  "chk5": "Ø¨Ø·Ø§Ø±ÙŠØ© Ø§Ù„Ù‡Ø§ØªÙ Ø£ÙƒØ«Ø± Ù…Ù† 80%",
+  "startLabel": "Ø§Ø¨Ø¯Ø£",
+  "checkedLabel": "ØªÙ… Ø§Ù„ØªØ­Ù‚Ù‚",
+  "aiVision": "Ø§Ù„Ø±Ø¤ÙŠØ© Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠØ©",
+  "offlineBadge": "Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„",
+  "anomaliesFound": "Ø§Ù„Ø¹ÙŠÙˆØ¨ Ø§Ù„Ù…Ø³Ø¬Ù„Ø©",
+  "aiHint": "Ù…ÙƒØªØ´ÙØ© Ø¨Ø§Ù„Ø°ÙƒØ§Ø¡ Ø§Ù„Ø§ØµØ·Ù†Ø§Ø¹ÙŠ ÙˆÙ…ØµØ§Ø¯Ù‚ Ø¹Ù„ÙŠÙ‡Ø§ Ù…Ù† Ø§Ù„Ø¹ÙˆÙ†",
+  "vehicleLabel": "Ø§Ù„Ù…Ø±ÙƒØ¨Ø©",
+  "limitLabel": "Ø§Ù„Ø­Ø¯",
+  "noActiveMission": "Ø§Ø®ØªØ± Ù…Ù‡Ù…Ø© ÙˆØ¬Ù‡Ù‘Ø²Ù‡Ø§ Ù…Ù† ØªØ¨ÙˆÙŠØ¨ Ø§Ù„Ù…Ù‡Ø§Ù….",
+  "confirmBtn": "ØªØ£ÙƒÙŠØ¯",
+  "rejectBtn": "Ø±ÙØ¶",
+  "radarLabel": "Ø§Ù„Ø±Ø§Ø¯Ø§Ø±",
+  "vehiclesWord": "Ù…Ø±ÙƒØ¨Ø§Øª",
+  "locationDenied": "ØªÙ… Ø±ÙØ¶ Ø¥Ø°Ù† Ø§Ù„Ù…ÙˆÙ‚Ø¹.",
+  "cameraError": "Ø§Ù„ÙƒØ§Ù…ÙŠØ±Ø§ ØºÙŠØ± Ù…ØªØ§Ø­Ø©",
+  "videoSaved": "ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙÙŠØ¯ÙŠÙˆ Ø¹Ù„Ù‰ Ø§Ù„Ù‡Ø§ØªÙ"
+}
+
+
+
+========== \lib\l10n\app_fr.arb ==========
+{
+  "@@locale": "fr",
+  "appTitle": "TunRAP Lite",
+  "tabMissions": "Missions",
+  "tabSurvey": "RelevÃ©",
+  "tabSync": "Synchro",
+  "tabWorks": "Travaux",
+  "login": "Se connecter",
+  "badge": "Matricule",
+  "pin": "Code PIN",
+  "myMissions": "Mes missions",
+  "loginTitle": "Des routes plus sÃ»res, relevÃ©es en un geste.",
+  "loginSubtitle": "TunRAP Lite Â· application de l'agent de terrain ONSR",
+  "offlineNote": "Identifiants gardÃ©s sur l'appareil : connexion possible sans rÃ©seau",
+  "errBadge": "Matricule inconnu",
+  "errPin": "Code PIN incorrect",
+  "logout": "DÃ©connexion",
+  "missionsToday": "Missions du jour",
+  "statusInProgress": "En cours",
+  "statusToDo": "Ã€ relever",
+  "statusDone": "TerminÃ©",
+  "statKm": "km relevÃ©s",
+  "statAnomalies": "anomalies",
+  "statMissions": "missions",
+  "startSurveyBtn": "DÃ©marrer le relevÃ©",
+  "segmentsWord": "segments",
+  "toSurveyKm": "Ã  relever",
+  "speedLimitLabel": "limite",
+  "offlineReadyTitle": "Mission prÃªte hors-ligne",
+  "offlineNotReadyTitle": "Mission non tÃ©lÃ©chargÃ©e",
+  "offlineHint": "Cartes, segments, relevÃ©s",
+  "downloadMission": "TÃ©lÃ©charger la mission",
+  "downloading": "TÃ©lÃ©chargement des cartesâ€¦",
+  "downloadFailed": "Ã‰chec du tÃ©lÃ©chargement (rÃ©seau ?)",
+  "checklistTitle": "CHECKLIST AVANT DÃ‰PART",
+  "chk1": "CamÃ©ra fixÃ©e, IA de dÃ©tection calibrÃ©e",
+  "chk2": "Cartes mÃ©moire vides",
+  "chk3": "Radar et agents prÃ©sents",
+  "chk4": "Gilets et Ã©quipements",
+  "chk5": "Batterie du tÃ©lÃ©phone > 80 %",
+  "startLabel": "DÃ©marrer",
+  "checkedLabel": "vÃ©rifiÃ©s",
+  "aiVision": "Vision IA",
+  "offlineBadge": "Hors-ligne",
+  "anomaliesFound": "Anomalies relevÃ©es",
+  "aiHint": "DÃ©tectÃ©es par l'IA, validÃ©es par l'agent",
+  "vehicleLabel": "VÃ‰HICULE",
+  "limitLabel": "LIMITE",
+  "noActiveMission": "Choisissez et prÃ©parez une mission dans l'onglet Missions.",
+  "confirmBtn": "Confirmer",
+  "rejectBtn": "Rejeter",
+  "radarLabel": "Radar",
+  "vehiclesWord": "vÃ©hicules",
+  "locationDenied": "Autorisation de localisation refusÃ©e.",
+  "cameraError": "CamÃ©ra indisponible",
+  "videoSaved": "VidÃ©o enregistrÃ©e sur le tÃ©lÃ©phone"
+}
+
+
+
+
+
+
+========== \test\pk_service_test.dart ==========
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunrap_agent/features/survey/pk_service.dart';
+
+void main() {
+  final svc = PkService(
+    fromPk: 0,
+    toPk: 10000,
+    startLat: 0,
+    startLng: 0,
+    endLat: 0.1,
+    endLng: 0,
+    totalSegments: 100,
+  );
+
+  test('PK au milieu du tronÃ§on', () {
+    expect(svc.estimate(0.05, 0), 5000);
+    expect(svc.segmentIndex(5000), 50);
+  });
+
+  test('PK bornÃ© aux extrÃ©mitÃ©s', () {
+    expect(svc.estimate(-1, 0), 0);
+    expect(svc.estimate(1, 0), 10000);
+    expect(svc.segmentIndex(10000), 99);
+  });
+}
+

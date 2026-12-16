@@ -53,6 +53,7 @@ dependencies:
   intl: ^0.20.3
   material_ui: ^1.14.0
   http: ^1.7.0
+  wakelock_plus: ^1.8.0
 
 dev_dependencies:
   flutter_test:

@@ -14,9 +14,9 @@ class PrepareScreen extends ConsumerWidget {
   const PrepareScreen({super.key, required this.missionId});
   final String missionId;
 
-  /// Démarre uniquement une mission disponible et non terminée.
+  /// Démarre une mission non terminée en mode démonstration.
   void _start(WidgetRef ref, BuildContext context, Mission m) {
-    if (m.status == 'done' || !m.offlineReady) return;
+    if (m.status == 'done') return;
     ref.read(activeMissionProvider.notifier).set(m.id);
     context.go('/survey');
   }
@@ -25,8 +25,6 @@ class PrepareScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = AppLocalizations.of(context)!;
     final mAsync = ref.watch(missionByIdProvider(missionId));
-    final tilesPath = ref.watch(tilesPathProvider)
-        .maybeWhen(data: (v) => v, orElse: () => null);
     final checked = ref.watch(checklistProvider)[missionId] ?? <int>{};
     final items = [t.chk1, t.chk2, t.chk3, t.chk4, t.chk5];
 
@@ -38,9 +36,7 @@ class PrepareScreen extends ConsumerWidget {
       data: (m) {
         final isDone = m.status == 'done';
         final km = ((m.toPk - m.fromPk) / 1000).toStringAsFixed(1);
-        final canStart = !isDone &&
-            m.offlineReady &&
-            checked.length == items.length;
+        final canStart = !isDone && checked.length == items.length;
 
         return Scaffold(
           appBar: AppBar(title: Text('${m.route} · ${m.label}')),
@@ -52,9 +48,9 @@ class PrepareScreen extends ConsumerWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
                   child: _RouteMap(
-                    key: ValueKey('${m.id}-${m.offlineReady}'),
+                    key: ValueKey(m.id),
                     mission: m,
-                    tilesPath: m.offlineReady ? tilesPath : null,
+                    tilesPath: null,
                   ),
                 ),
               ),
@@ -78,31 +74,21 @@ class PrepareScreen extends ConsumerWidget {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            m.offlineReady
-                                ? Icons.check_circle
-                                : Icons.cloud_download_outlined,
-                            color: m.offlineReady
-                                ? Colors.green
-                                : AppColors.indigo,
+                          const Icon(
+                            Icons.cloud_outlined,
+                            color: AppColors.indigo,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  m.offlineReady
-                                      ? t.offlineReadyTitle
-                                      : t.offlineNotReadyTitle,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                const Text(
+                                  'Mode démonstration en ligne',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
                                 ),
                                 Text(
-                                  m.offlineReady
-                                      ? t.offlineHint
-                                      : t.offlineDownloadUnavailable,
+                                  'Carte affichée avec Internet. Le téléchargement hors ligne sera configuré ultérieurement.',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: Colors.black54,
@@ -209,8 +195,6 @@ class _Info extends StatelessWidget {
 class _RouteMap extends StatelessWidget {
   const _RouteMap({super.key, required this.mission, required this.tilesPath});
   final Mission mission;
-
-  /// Chemin des tuiles locales si elles sont disponibles.
   final String? tilesPath;
 
   @override
