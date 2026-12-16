@@ -70,5 +70,15 @@
   "commentLabel": "تعليق",
   "addPhoto": "إضافة صورة",
   "saveAnomaly": "حفظ العيب",
-  "photosWord": "الصور"
+  "photosWord": "الصور",
+  "speedsTitle": "قياسات السرعة",
+  "speedsSubtitle": "بالتعاون مع الحرس الوطني · رادار",
+  "v85Caption": "V85 · السرعة التي يقل عنها 85٪ من المركبات",
+  "meanLabel": "المعدل",
+  "maxLabel": "الأقصى",
+  "distributionTitle": "توزيع السرعات (كم/س)",
+  "newMeasure": "قياس جديد (كم/س)",
+  "addBtn": "إضافة",
+  "attachBtn": "تأكيد وربط بالمقطع",
+  "invalidSpeed": "سرعة غير صالحة (5 إلى 200 كم/س)"
 }

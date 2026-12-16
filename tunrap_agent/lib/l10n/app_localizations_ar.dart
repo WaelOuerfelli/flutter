@@ -225,4 +225,34 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get photosWord => 'الصور';
+
+  @override
+  String get speedsTitle => 'قياسات السرعة';
+
+  @override
+  String get speedsSubtitle => 'بالتعاون مع الحرس الوطني · رادار';
+
+  @override
+  String get v85Caption => 'V85 · السرعة التي يقل عنها 85٪ من المركبات';
+
+  @override
+  String get meanLabel => 'المعدل';
+
+  @override
+  String get maxLabel => 'الأقصى';
+
+  @override
+  String get distributionTitle => 'توزيع السرعات (كم/س)';
+
+  @override
+  String get newMeasure => 'قياس جديد (كم/س)';
+
+  @override
+  String get addBtn => 'إضافة';
+
+  @override
+  String get attachBtn => 'تأكيد وربط بالمقطع';
+
+  @override
+  String get invalidSpeed => 'سرعة غير صالحة (5 إلى 200 كم/س)';
 }

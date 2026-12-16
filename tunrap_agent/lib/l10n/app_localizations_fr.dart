@@ -226,4 +226,35 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get photosWord => 'PHOTOS';
+
+  @override
+  String get speedsTitle => 'Mesures de vitesse';
+
+  @override
+  String get speedsSubtitle => 'Avec la garde nationale · cinémomètre';
+
+  @override
+  String get v85Caption =>
+      'V85 · vitesse sous laquelle roulent 85 % des véhicules';
+
+  @override
+  String get meanLabel => 'moyenne';
+
+  @override
+  String get maxLabel => 'maximum';
+
+  @override
+  String get distributionTitle => 'RÉPARTITION DES VITESSES (KM/H)';
+
+  @override
+  String get newMeasure => 'Nouvelle mesure (km/h)';
+
+  @override
+  String get addBtn => 'Ajouter';
+
+  @override
+  String get attachBtn => 'Valider et rattacher au segment';
+
+  @override
+  String get invalidSpeed => 'Vitesse invalide (5 à 200 km/h)';
 }

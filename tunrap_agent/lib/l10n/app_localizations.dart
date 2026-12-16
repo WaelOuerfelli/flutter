@@ -520,6 +520,66 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'PHOTOS'**
   String get photosWord;
+
+  /// No description provided for @speedsTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mesures de vitesse'**
+  String get speedsTitle;
+
+  /// No description provided for @speedsSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Avec la garde nationale · cinémomètre'**
+  String get speedsSubtitle;
+
+  /// No description provided for @v85Caption.
+  ///
+  /// In fr, this message translates to:
+  /// **'V85 · vitesse sous laquelle roulent 85 % des véhicules'**
+  String get v85Caption;
+
+  /// No description provided for @meanLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'moyenne'**
+  String get meanLabel;
+
+  /// No description provided for @maxLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'maximum'**
+  String get maxLabel;
+
+  /// No description provided for @distributionTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'RÉPARTITION DES VITESSES (KM/H)'**
+  String get distributionTitle;
+
+  /// No description provided for @newMeasure.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nouvelle mesure (km/h)'**
+  String get newMeasure;
+
+  /// No description provided for @addBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter'**
+  String get addBtn;
+
+  /// No description provided for @attachBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Valider et rattacher au segment'**
+  String get attachBtn;
+
+  /// No description provided for @invalidSpeed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vitesse invalide (5 à 200 km/h)'**
+  String get invalidSpeed;
 }
 
 class _AppLocalizationsDelegate

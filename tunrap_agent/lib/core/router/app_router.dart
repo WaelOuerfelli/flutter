@@ -11,6 +11,7 @@ import '../../features/survey/survey_screen.dart';
 import '../../features/survey/anomaly_form_screen.dart';
 import '../../features/survey/anomaly_draft.dart';
 import '../../l10n/app_localizations.dart';
+import '../../features/survey/speed_screen.dart';
 
 Widget _placeholder(String name) {
   return Consumer(
@@ -60,7 +61,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/speeds',
-        builder: (context, state) => _placeholder('A6 - Mesures de vitesse (étape 8)'),
+        builder: (context, state) => const SpeedScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _Shell(shell: shell),

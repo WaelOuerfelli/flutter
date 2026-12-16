@@ -70,5 +70,15 @@
   "commentLabel": "COMMENTAIRE",
   "addPhoto": "Ajouter une photo",
   "saveAnomaly": "Enregistrer l'anomalie",
-  "photosWord": "PHOTOS"
+  "photosWord": "PHOTOS",
+  "speedsTitle": "Mesures de vitesse",
+  "speedsSubtitle": "Avec la garde nationale · cinémomètre",
+  "v85Caption": "V85 · vitesse sous laquelle roulent 85 % des véhicules",
+  "meanLabel": "moyenne",
+  "maxLabel": "maximum",
+  "distributionTitle": "RÉPARTITION DES VITESSES (KM/H)",
+  "newMeasure": "Nouvelle mesure (km/h)",
+  "addBtn": "Ajouter",
+  "attachBtn": "Valider et rattacher au segment",
+  "invalidSpeed": "Vitesse invalide (5 à 200 km/h)"
 }
