@@ -24,9 +24,10 @@ Future<AiStats> loadAiStats(AppDatabase db, String missionId) async {
         ..where((d) => d.missionId.equals(missionId)))
       .get();
   final manual = await (db.select(db.anomalies)
-        ..where((a) => a.missionId.equals(missionId) & a.source.equals('manual')))
+        ..where((a) => a.missionId.equals(missionId))
+        ..where((a) => a.source.equals('manual')))
       .get();
-  int count(String s) => dets.where((d) => d.status == s).length;
+      int count(String s) => dets.where((d) => d.status == s).length;
   return AiStats(
     confirmed: count('confirmed'),
     rejected: count('rejected'),
