@@ -161,6 +161,26 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noActiveMission => 'اختر مهمة وجهّزها من تبويب المهام.';
 
   @override
+  String get surveyRecoveryTitle => 'جمع متوقف';
+
+  @override
+  String get resumeSurveyLabel => 'استئناف الجمع';
+
+  @override
+  String get closeSurveyLabel => 'إغلاق الجمع';
+
+  @override
+  String get multipleOpenSurveysMessage =>
+      'توجد عدة عمليات جمع مفتوحة. أغلق كل واحدة على حدة قبل الاستئناف.';
+
+  @override
+  String get surveyResumeUnavailable =>
+      'لم تعد عملية الجمع هذه متاحة للاستئناف.';
+
+  @override
+  String get surveyAlreadyActive => 'توجد عملية جمع نشطة أو قيد البدء بالفعل.';
+
+  @override
   String get confirmBtn => 'تأكيد';
 
   @override
@@ -222,6 +242,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get saveAnomaly => 'حفظ العيب';
+
+  @override
+  String get saveAnomalyFailed =>
+      'تعذر حفظ العيب. تحقق من البيانات المحلية ثم أعد المحاولة.';
+
+  @override
+  String get photoSaveFailed =>
+      'تعذر حفظ الصورة. تحقق من المساحة المتاحة ثم أعد المحاولة.';
+
+  @override
+  String get photoCleanupFailed => 'فشل الحفظ وتعذر تنظيف بعض الملفات المؤقتة.';
 
   @override
   String get photosWord => 'الصور';

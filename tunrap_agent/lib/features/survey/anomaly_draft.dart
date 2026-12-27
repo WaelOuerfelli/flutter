@@ -4,11 +4,13 @@ import '../../core/domain/anomaly_type.dart';
 class AnomalyDraft {
   const AnomalyDraft({
     required this.missionId,
+    required this.surveyId,
     required this.pk,
     required this.segmentIndex,
     this.type,
   });
   final String missionId;
+  final int surveyId;
   final int pk; // mètres
   final int segmentIndex;
   final AnomalyType? type;

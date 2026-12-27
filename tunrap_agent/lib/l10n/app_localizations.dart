@@ -389,6 +389,42 @@ abstract class AppLocalizations {
   /// **'Choisissez et préparez une mission dans l\'onglet Missions.'**
   String get noActiveMission;
 
+  /// No description provided for @surveyRecoveryTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Collecte interrompue'**
+  String get surveyRecoveryTitle;
+
+  /// No description provided for @resumeSurveyLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reprendre la collecte'**
+  String get resumeSurveyLabel;
+
+  /// No description provided for @closeSurveyLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clôturer la collecte'**
+  String get closeSurveyLabel;
+
+  /// No description provided for @multipleOpenSurveysMessage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Plusieurs collectes sont restées ouvertes. Clôturez-les individuellement avant de reprendre.'**
+  String get multipleOpenSurveysMessage;
+
+  /// No description provided for @surveyResumeUnavailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cette collecte n\'est plus disponible pour reprise.'**
+  String get surveyResumeUnavailable;
+
+  /// No description provided for @surveyAlreadyActive.
+  ///
+  /// In fr, this message translates to:
+  /// **'Une collecte est déjà active ou en cours de démarrage.'**
+  String get surveyAlreadyActive;
+
   /// No description provided for @confirmBtn.
   ///
   /// In fr, this message translates to:
@@ -514,6 +550,24 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Enregistrer l\'anomalie'**
   String get saveAnomaly;
+
+  /// No description provided for @saveAnomalyFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'enregistrer l\'anomalie. Vérifiez les données locales et réessayez.'**
+  String get saveAnomalyFailed;
+
+  /// No description provided for @photoSaveFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'enregistrer la photo. Vérifiez l\'espace disponible et réessayez.'**
+  String get photoSaveFailed;
+
+  /// No description provided for @photoCleanupFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'L\'enregistrement a échoué et certains fichiers temporaires n\'ont pas pu être nettoyés.'**
+  String get photoCleanupFailed;
 
   /// No description provided for @photosWord.
   ///

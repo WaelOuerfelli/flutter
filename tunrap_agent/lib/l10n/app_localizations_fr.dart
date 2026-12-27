@@ -162,6 +162,27 @@ class AppLocalizationsFr extends AppLocalizations {
       'Choisissez et préparez une mission dans l\'onglet Missions.';
 
   @override
+  String get surveyRecoveryTitle => 'Collecte interrompue';
+
+  @override
+  String get resumeSurveyLabel => 'Reprendre la collecte';
+
+  @override
+  String get closeSurveyLabel => 'Clôturer la collecte';
+
+  @override
+  String get multipleOpenSurveysMessage =>
+      'Plusieurs collectes sont restées ouvertes. Clôturez-les individuellement avant de reprendre.';
+
+  @override
+  String get surveyResumeUnavailable =>
+      'Cette collecte n\'est plus disponible pour reprise.';
+
+  @override
+  String get surveyAlreadyActive =>
+      'Une collecte est déjà active ou en cours de démarrage.';
+
+  @override
   String get confirmBtn => 'Confirmer';
 
   @override
@@ -223,6 +244,18 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get saveAnomaly => 'Enregistrer l\'anomalie';
+
+  @override
+  String get saveAnomalyFailed =>
+      'Impossible d\'enregistrer l\'anomalie. Vérifiez les données locales et réessayez.';
+
+  @override
+  String get photoSaveFailed =>
+      'Impossible d\'enregistrer la photo. Vérifiez l\'espace disponible et réessayez.';
+
+  @override
+  String get photoCleanupFailed =>
+      'L\'enregistrement a échoué et certains fichiers temporaires n\'ont pas pu être nettoyés.';
 
   @override
   String get photosWord => 'PHOTOS';

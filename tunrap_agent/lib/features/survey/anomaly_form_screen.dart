@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../../core/db/app_database.dart';
 import '../../core/db/providers.dart';
 import '../../core/domain/anomaly_type.dart';
@@ -28,7 +30,7 @@ class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
   String _side = 'right';
   String _severity = 'medium';
   final _comment = TextEditingController();
-  final _photos = <String>[];
+  final _photos = <_PendingPhoto>[];
   bool _saving = false;
 
   @override
@@ -38,31 +40,111 @@ class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
   }
 
   Future<void> _addPhoto() async {
-    final x = await ImagePicker()
-        .pickImage(source: ImageSource.camera, imageQuality: 80);
-    if (x == null) return;
-    final path = await copyToAppDir(x.path, 'photos');
-    if (mounted) setState(() => _photos.add(path));
+    final t = AppLocalizations.of(context)!;
+    try {
+      final x = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        imageQuality: 80,
+      );
+      if (x == null || !mounted) return;
+      setState(() => _photos.add(_PendingPhoto(x, DateTime.now())));
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'anomaly form',
+          context: ErrorDescription('while capturing an anomaly photo'),
+        ),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.photoSaveFailed)));
+      }
+    }
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     setState(() => _saving = true);
+    final t = AppLocalizations.of(context)!;
     final d = widget.draft;
     final db = ref.read(databaseProvider);
-    await db.into(db.anomalies).insert(AnomaliesCompanion.insert(
-          missionId: d.missionId,
-          segmentIndex: d.segmentIndex,
-          pk: d.pk,
-          type: _type.code,
-          side: Value(_side),
-          severity: Value(_severity),
-          comment: Value(_comment.text.trim()),
-          photosJson: Value(jsonEncode(_photos)),
-          source: 'manual',
-          validatedBy: ref.read(sessionProvider) ?? '',
-          createdAt: DateTime.now(),
-        ));
-    if (mounted) context.pop();
+    final copiedPhotos = <_StoredPhoto>[];
+    final copiedPaths = <String>[];
+    var saved = false;
+    try {
+      for (final photo in _photos) {
+        final path = await copyToAppDir(photo.file.path, 'photos');
+        copiedPaths.add(path);
+        copiedPhotos.add(_StoredPhoto(photo, path, await File(path).length()));
+      }
+
+      final photoPaths = copiedPhotos.map((photo) => photo.path).toList();
+      await db.transaction(() async {
+        final anomalyId = await db
+            .into(db.anomalies)
+            .insert(
+              AnomaliesCompanion.insert(
+                missionId: d.missionId,
+                surveyId: Value(d.surveyId),
+                segmentIndex: d.segmentIndex,
+                pk: d.pk,
+                type: _type.code,
+                side: Value(_side),
+                severity: Value(_severity),
+                comment: Value(_comment.text.trim()),
+                photosJson: Value(jsonEncode(photoPaths)),
+                source: 'manual',
+                validatedBy: ref.read(sessionProvider) ?? '',
+                createdAt: DateTime.now(),
+              ),
+            );
+        for (final photo in copiedPhotos) {
+          final photoId = await db
+              .into(db.photos)
+              .insert(
+                PhotosCompanion.insert(
+                  localPath: photo.path,
+                  contentType: Value(photo.pending.file.mimeType),
+                  sizeBytes: Value(photo.sizeBytes),
+                  takenAt: Value(photo.pending.takenAt),
+                ),
+              );
+          await db
+              .into(db.anomalyPhotos)
+              .insert(
+                AnomalyPhotosCompanion.insert(
+                  anomalyId: anomalyId,
+                  photoId: photoId,
+                ),
+              );
+        }
+      });
+      saved = true;
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'anomaly form',
+          context: ErrorDescription('while saving a manual anomaly'),
+        ),
+      );
+      final cleanupFailed = await removeUncommittedPhotoFiles(copiedPaths);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              cleanupFailed ? t.photoCleanupFailed : t.saveAnomalyFailed,
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (saved && mounted) context.pop();
   }
 
   @override
@@ -72,13 +154,16 @@ class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
     final d = widget.draft;
 
     Widget label(String s) => Padding(
-          padding: const EdgeInsets.only(top: 16, bottom: 6),
-          child: Text(s,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black54)),
-        );
+      padding: const EdgeInsets.only(top: 16, bottom: 6),
+      child: Text(
+        s,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: Colors.black54,
+        ),
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -131,8 +216,9 @@ class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
             selected: {_severity},
             onSelectionChanged: (s) => setState(() => _severity = s.first),
             style: SegmentedButton.styleFrom(
-              selectedBackgroundColor:
-                  _severity == 'high' ? Colors.red : AppColors.indigo,
+              selectedBackgroundColor: _severity == 'high'
+                  ? Colors.red
+                  : AppColors.indigo,
               selectedForegroundColor: Colors.white,
             ),
           ),
@@ -150,11 +236,18 @@ class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
               for (final p in _photos)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.file(File(p),
-                      width: 80, height: 80, fit: BoxFit.cover),
+                  child: Image.file(
+                    File(p.file.path),
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const Icon(Icons.broken_image_outlined),
+                  ),
                 ),
               InkWell(
-                onTap: _addPhoto,
+                key: const ValueKey('anomaly_add_photo'),
+                onTap: _saving ? null : _addPhoto,
                 child: Container(
                   width: 80,
                   height: 80,
@@ -181,4 +274,19 @@ class _AnomalyFormScreenState extends ConsumerState<AnomalyFormScreen> {
       ),
     );
   }
+}
+
+class _PendingPhoto {
+  const _PendingPhoto(this.file, this.takenAt);
+
+  final XFile file;
+  final DateTime takenAt;
+}
+
+class _StoredPhoto {
+  const _StoredPhoto(this.pending, this.path, this.sizeBytes);
+
+  final _PendingPhoto pending;
+  final String path;
+  final int sizeBytes;
 }
