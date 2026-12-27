@@ -79,6 +79,8 @@
   "saveAnomalyFailed": "Impossible d'enregistrer l'anomalie. Vérifiez les données locales et réessayez.",
   "photoSaveFailed": "Impossible d'enregistrer la photo. Vérifiez l'espace disponible et réessayez.",
   "photoCleanupFailed": "L'enregistrement a échoué et certains fichiers temporaires n'ont pas pu être nettoyés.",
+  "proofPhotoMissing": "Le fichier de la photo après travaux est introuvable. La preuve ne peut pas être préparée.",
+  "proofSaveFailed": "Impossible de préparer ou modifier la preuve. Les données locales sont conservées; réessayez.",
   "photosWord": "PHOTOS",
   "speedsTitle": "Mesures de vitesse",
   "speedsSubtitle": "Avec la garde nationale · cinémomètre",

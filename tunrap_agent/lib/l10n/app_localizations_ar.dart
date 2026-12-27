@@ -255,6 +255,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get photoCleanupFailed => 'فشل الحفظ وتعذر تنظيف بعض الملفات المؤقتة.';
 
   @override
+  String get proofPhotoMissing =>
+      'ملف صورة ما بعد العمل غير موجود. لا يمكن تجهيز الإثبات.';
+
+  @override
+  String get proofSaveFailed =>
+      'تعذر تجهيز الإثبات أو تعديله. البيانات المحلية محفوظة؛ أعد المحاولة.';
+
+  @override
   String get photosWord => 'الصور';
 
   @override

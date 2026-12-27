@@ -569,6 +569,18 @@ abstract class AppLocalizations {
   /// **'L\'enregistrement a échoué et certains fichiers temporaires n\'ont pas pu être nettoyés.'**
   String get photoCleanupFailed;
 
+  /// No description provided for @proofPhotoMissing.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le fichier de la photo après travaux est introuvable. La preuve ne peut pas être préparée.'**
+  String get proofPhotoMissing;
+
+  /// No description provided for @proofSaveFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible de préparer ou modifier la preuve. Les données locales sont conservées; réessayez.'**
+  String get proofSaveFailed;
+
   /// No description provided for @photosWord.
   ///
   /// In fr, this message translates to:

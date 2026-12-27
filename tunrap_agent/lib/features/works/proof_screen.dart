@@ -1,23 +1,30 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/db/app_database.dart';
-import '../../core/db/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/files.dart';
 import '../../l10n/app_localizations.dart';
+import 'work_proof_repository.dart';
 import 'works_providers.dart';
 import 'works_screen.dart' show statusBadge;
 
-class ProofScreen extends ConsumerWidget {
+class ProofScreen extends ConsumerStatefulWidget {
   const ProofScreen({super.key, required this.proofId});
   final String proofId;
+
+  @override
+  ConsumerState<ProofScreen> createState() => _ProofScreenState();
+}
+
+class _ProofScreenState extends ConsumerState<ProofScreen> {
+  bool _busy = false;
+  String? _error;
 
   String _label(AppLocalizations t, String code) => switch (code) {
     'plateau' => t.wPlateau,
@@ -29,7 +36,7 @@ class ProofScreen extends ConsumerWidget {
 
   Widget _afterPhoto(String path) {
     final file = File(path);
-    if (!file.existsSync()) {
+    if (!_fileExists(path)) {
       return const Icon(Icons.broken_image_outlined);
     }
     return Image.file(
@@ -40,13 +47,22 @@ class ProofScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _takePhoto(
-    BuildContext context,
-    WidgetRef ref,
-    WorkProof w,
-  ) async {
+  bool _fileExists(String path) {
+    try {
+      return File(path).existsSync();
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<void> _takePhoto(WorkProof w) async {
+    if (_busy) return;
     final t = AppLocalizations.of(context)!;
     String? copiedPath;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final x = await ImagePicker().pickImage(
         source: ImageSource.camera,
@@ -56,27 +72,15 @@ class ProofScreen extends ConsumerWidget {
       final takenAt = DateTime.now();
       copiedPath = await copyToAppDir(x.path, 'proofs');
       final sizeBytes = await File(copiedPath).length();
-      final db = ref.read(databaseProvider);
-      await db.transaction(() async {
-        final photoId = await db
-            .into(db.photos)
-            .insert(
-              PhotosCompanion.insert(
-                localPath: copiedPath!,
-                contentType: Value(x.mimeType),
-                sizeBytes: Value(sizeBytes),
-                takenAt: Value(takenAt),
-              ),
-            );
-        await db
-            .into(db.proofPhotos)
-            .insert(
-              ProofPhotosCompanion.insert(workProofId: w.id, photoId: photoId),
-            );
-        await (db.update(db.workProofs)..where((r) => r.id.equals(w.id))).write(
-          WorkProofsCompanion(afterPhotoPath: Value(copiedPath)),
-        );
-      });
+      await ref
+          .read(workProofRepositoryProvider)
+          .addAfterPhoto(
+            proofId: w.id,
+            localPath: copiedPath,
+            contentType: x.mimeType,
+            sizeBytes: sizeBytes,
+            takenAt: takenAt,
+          );
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -89,7 +93,7 @@ class ProofScreen extends ConsumerWidget {
       final cleanupFailed = copiedPath == null
           ? false
           : await removeUncommittedPhotoFiles([copiedPath]);
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -98,32 +102,68 @@ class ProofScreen extends ConsumerWidget {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _toggle(WidgetRef ref, WorkProof w, String code) async {
-    final checked = (jsonDecode(w.checklistJson) as List)
-        .cast<String>()
-        .toSet();
-    checked.contains(code) ? checked.remove(code) : checked.add(code);
-    final db = ref.read(databaseProvider);
-    await (db.update(db.workProofs)..where((r) => r.id.equals(w.id))).write(
-      WorkProofsCompanion(checklistJson: Value(jsonEncode(checked.toList()))),
-    );
+  Future<void> _toggle(String proofId, String code) async {
+    if (_busy) return;
+    final t = AppLocalizations.of(context)!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(workProofRepositoryProvider)
+          .toggleChecklistItem(proofId, code);
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'proof screen',
+          context: ErrorDescription('while updating the work proof checklist'),
+        ),
+      );
+      if (mounted) setState(() => _error = t.proofSaveFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Future<void> _send(BuildContext context, WidgetRef ref, WorkProof w) async {
-    final db = ref.read(databaseProvider);
-    await (db.update(db.workProofs)..where((r) => r.id.equals(w.id))).write(
-      const WorkProofsCompanion(status: Value('ready')),
-    );
-    if (context.mounted) context.pop();
+  Future<void> _send(String proofId) async {
+    if (_busy) return;
+    final t = AppLocalizations.of(context)!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(workProofRepositoryProvider).markReady(proofId);
+      if (mounted) context.pop();
+    } on WorkProofAfterPhotoMissingException {
+      if (mounted) setState(() => _error = t.proofPhotoMissing);
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'proof screen',
+          context: ErrorDescription('while preparing a work proof'),
+        ),
+      );
+      if (mounted) setState(() => _error = t.proofSaveFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final async = ref.watch(workProofProvider(proofId));
+    final async = ref.watch(workProofProvider(widget.proofId));
     return async.when(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
@@ -134,7 +174,13 @@ class ProofScreen extends ConsumerWidget {
         final checked = (jsonDecode(w.checklistJson) as List)
             .cast<String>()
             .toSet();
-        final canSend = w.afterPhotoPath != null && w.status == 'toVerify';
+        final missingAfterPhoto =
+            w.afterPhotoPath != null && !_fileExists(w.afterPhotoPath!);
+        final canSend =
+            !_busy &&
+            !missingAfterPhoto &&
+            w.afterPhotoPath != null &&
+            w.status == 'toVerify';
         return Scaffold(
           appBar: AppBar(
             title: Column(
@@ -182,8 +228,8 @@ class ProofScreen extends ConsumerWidget {
                           ? IconButton(
                               iconSize: 40,
                               tooltip: t.takePhoto,
-                              onPressed: w.status == 'toVerify'
-                                  ? () => _takePhoto(context, ref, w)
+                              onPressed: w.status == 'toVerify' && !_busy
+                                  ? () => _takePhoto(w)
                                   : null,
                               icon: const Icon(
                                 Icons.add_a_photo_outlined,
@@ -211,8 +257,8 @@ class ProofScreen extends ConsumerWidget {
                     for (final code in requiredCodes)
                       CheckboxListTile(
                         value: checked.contains(code),
-                        onChanged: w.status == 'toVerify'
-                            ? (_) => _toggle(ref, w, code)
+                        onChanged: w.status == 'toVerify' && !_busy
+                            ? (_) => _toggle(w.id, code)
                             : null,
                         title: Text(_label(t, code)),
                         controlAffinity: ListTileControlAffinity.leading,
@@ -225,10 +271,23 @@ class ProofScreen extends ConsumerWidget {
           bottomNavigationBar: SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: FilledButton.icon(
-                onPressed: canSend ? () => _send(context, ref, w) : null,
-                icon: const Icon(Icons.upload),
-                label: Text(t.sendProof),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (missingAfterPhoto || _error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        _error ?? t.proofPhotoMissing,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  FilledButton.icon(
+                    onPressed: canSend ? () => _send(w.id) : null,
+                    icon: const Icon(Icons.upload),
+                    label: Text(t.sendProof),
+                  ),
+                ],
               ),
             ),
           ),

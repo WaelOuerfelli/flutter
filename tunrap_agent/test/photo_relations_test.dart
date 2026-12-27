@@ -348,7 +348,9 @@ void main() {
   ) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    await _insertProof(db, afterPhotoPath: p.join(root.path, 'missing.png'));
+    final missingPath = p.join(root.path, 'missing.png');
+    await _insertProof(db, afterPhotoPath: missingPath);
+    final t = await AppLocalizations.delegate.load(const Locale('fr'));
 
     await tester.pumpWidget(
       ProviderScope(
@@ -366,6 +368,11 @@ void main() {
     expect(find.text('Crossing'), findsOneWidget);
     expect(find.byTooltip('Prendre la photo'), findsNothing);
     expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+    expect(find.text(t.proofPhotoMissing), findsOneWidget);
+    final sendButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, t.sendProof),
+    );
+    expect(sendButton.onPressed, isNull);
     await _unmountAndReleaseFiles(tester);
   });
 }

@@ -258,6 +258,14 @@ class AppLocalizationsFr extends AppLocalizations {
       'L\'enregistrement a échoué et certains fichiers temporaires n\'ont pas pu être nettoyés.';
 
   @override
+  String get proofPhotoMissing =>
+      'Le fichier de la photo après travaux est introuvable. La preuve ne peut pas être préparée.';
+
+  @override
+  String get proofSaveFailed =>
+      'Impossible de préparer ou modifier la preuve. Les données locales sont conservées; réessayez.';
+
+  @override
   String get photosWord => 'PHOTOS';
 
   @override
