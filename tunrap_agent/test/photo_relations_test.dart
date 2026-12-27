@@ -287,7 +287,7 @@ void main() {
     expect(proofPhotos.single.photoId, photos.single.id);
     expect(photos.single.localPath, proof.afterPhotoPath);
     expect(photos.single.takenAt, isNotNull);
-    expect(photos.single.stage, isNull);
+    expect(photos.single.stage, 'after');
     expect(photos.single.latitude, isNull);
     expect(photos.single.longitude, isNull);
     expect(await db.select(db.anomalyPhotos).get(), isEmpty);

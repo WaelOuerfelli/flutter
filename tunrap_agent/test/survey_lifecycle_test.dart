@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show Rect;
 
 import 'package:camera/camera.dart';
@@ -101,6 +102,11 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final detection = await db.select(db.detections).getSingle();
       expect(detection.surveyId, survey.id);
+      final bbox = jsonDecode(detection.bboxJson!) as Map<String, dynamic>;
+      expect(bbox['x'], closeTo(0.1, 1e-12));
+      expect(bbox['y'], closeTo(0.1, 1e-12));
+      expect(bbox['width'], closeTo(0.2, 1e-12));
+      expect(bbox['height'], closeTo(0.2, 1e-12));
 
       await controller.confirm();
       final anomaly = await db.select(db.anomalies).getSingle();

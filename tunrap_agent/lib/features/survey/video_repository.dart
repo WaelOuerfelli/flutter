@@ -17,7 +17,11 @@ class VideoRepository {
   final AppDatabase _db;
 
   /// Copies and queues a recording before removing its temporary source.
-  Future<void> saveRecording(String missionId, XFile file) async {
+  Future<void> saveRecording({
+    required String missionId,
+    required int surveyLocalId,
+    required XFile file,
+  }) async {
     final source = File(file.path);
 
     String? copiedPath;
@@ -27,12 +31,15 @@ class VideoRepository {
       await SyncQueueRepository(_db).enqueueVideo(
         missionId: missionId,
         missionLocalId: missionId,
+        surveyLocalId: surveyLocalId,
         totalBytes: size,
         detail: p.basename(copiedPath),
         filePath: copiedPath,
-        sourceSnapshotJson: jsonEncode(const {
+        sourceSnapshotJson: jsonEncode({
           'version': 1,
-          'sources': <String, List<int>>{},
+          'sources': {
+            'surveys': [surveyLocalId],
+          },
         }),
       );
     } catch (error, stackTrace) {

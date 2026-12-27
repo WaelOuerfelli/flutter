@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/app_database.dart';
+import 'work_proof_checklist.dart';
 
 class WorkProofNotFoundException implements Exception {
   const WorkProofNotFoundException();
@@ -17,6 +18,10 @@ class WorkProofNotEditableException implements Exception {
 
 class WorkProofAfterPhotoMissingException implements Exception {
   const WorkProofAfterPhotoMissingException();
+}
+
+class WorkProofLocationUnavailableException implements Exception {
+  const WorkProofLocationUnavailableException();
 }
 
 class WorkProofRepository {
@@ -32,6 +37,16 @@ class WorkProofRepository {
         await _db.transaction(() async {
           final proof = await _getProof(proofId);
           _ensureEditable(proof);
+          final requiredCodes = decodeWorkProofChecklist(proof.requiredJson)
+              .map((item) => item.code)
+              .toSet();
+          if (!requiredCodes.contains(code)) {
+            throw ArgumentError.value(
+              code,
+              'code',
+              'Not in this proof checklist.',
+            );
+          }
           final checked = (jsonDecode(proof.checklistJson) as List<dynamic>)
               .cast<String>()
               .toSet();
@@ -70,6 +85,7 @@ class WorkProofRepository {
               contentType: Value(contentType),
               sizeBytes: Value(sizeBytes),
               takenAt: Value(takenAt),
+              stage: const Value('after'),
             ),
           );
       await _db
@@ -87,11 +103,19 @@ class WorkProofRepository {
   });
 
   /// Returns false for an already prepared or sent proof; never changes its UUID.
-  Future<bool> markReady(String proofId) => _mutex.protect(() async {
+  Future<bool> markReady(
+    String proofId, {
+    DateTime? submittedAt,
+    double? latitude,
+    double? longitude,
+  }) => _mutex.protect(() async {
     return _db.transaction(() async {
       final proof = await _getProof(proofId);
       if (proof.status == 'ready' || proof.status == 'sent') return false;
       _ensureEditable(proof);
+      if ((latitude == null) != (longitude == null)) {
+        throw const WorkProofLocationUnavailableException();
+      }
 
       final path = proof.afterPhotoPath;
       if (path == null || !await File(path).exists()) {
@@ -106,6 +130,15 @@ class WorkProofRepository {
               clientProofUuid: Value(
                 proof.clientProofUuid ?? const Uuid().v4(),
               ),
+              submittedAt: submittedAt == null
+                  ? const Value.absent()
+                  : Value(submittedAt),
+              latitude: latitude == null
+                  ? const Value.absent()
+                  : Value(latitude),
+              longitude: longitude == null
+                  ? const Value.absent()
+                  : Value(longitude),
               status: const Value('ready'),
             ),
           );

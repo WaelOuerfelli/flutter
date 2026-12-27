@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:camera/camera.dart';
@@ -390,6 +391,14 @@ class SurveyController extends Notifier<SurveyState> {
           DetectionsCompanion.insert(
             missionId: mission.id,
             surveyId: Value(surveyId),
+            bboxJson: Value(
+              jsonEncode({
+                'x': d.box.left,
+                'y': d.box.top,
+                'width': d.box.width,
+                'height': d.box.height,
+              }),
+            ),
             pk: pk,
             type: d.type.code,
             confidence: d.confidence,

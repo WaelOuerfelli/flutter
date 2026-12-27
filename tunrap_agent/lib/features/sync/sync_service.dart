@@ -31,6 +31,7 @@ class SyncService {
                     row.missionId.equals(mission.id) & row.synced.equals(false),
               ))
               .get();
+      SyncItem? anomalyItem;
       if (anomalies.isNotEmpty) {
         final anomalyIds = anomalies.map((row) => row.id).toList();
         final photoLinks = await (_db.select(
@@ -48,7 +49,7 @@ class SyncService {
             }
           }
         }
-        await queue.upsertAggregate(
+        anomalyItem = await queue.upsertAggregate(
           missionId: mission.id,
           missionLocalId: mission.id,
           kind: 'anomalies',
@@ -100,10 +101,41 @@ class SyncService {
         );
       }
 
-      final gpsPoints =
+      final pendingGpsPoints =
           await (_db.select(_db.gpsPoints)..where(
                 (row) =>
                     row.missionId.equals(mission.id) & row.synced.equals(false),
+              ))
+              .get();
+      final gpsCountsBySurvey = <int, int>{};
+      for (final point in pendingGpsPoints) {
+        final surveyId = point.surveyId;
+        if (surveyId != null) {
+          gpsCountsBySurvey.update(
+            surveyId,
+            (count) => count + 1,
+            ifAbsent: () => 1,
+          );
+        }
+      }
+      final gpsPoints = pendingGpsPoints
+          .where(
+            (point) =>
+                point.surveyId != null &&
+                gpsCountsBySurvey[point.surveyId]! >= 2,
+          )
+          .toList(growable: false);
+      final gpsSurveyIds = gpsPoints
+          .map((row) => row.surveyId)
+          .whereType<int>()
+          .toSet()
+          .toList();
+      final surveys =
+          await (_db.select(_db.surveys)..where(
+                (row) =>
+                    row.missionId.equals(mission.id) &
+                    (row.syncStatus.isNotValue('sent') |
+                        row.id.isIn(gpsSurveyIds)),
               ))
               .get();
       final detections =
@@ -112,8 +144,8 @@ class SyncService {
                     row.missionId.equals(mission.id) & row.synced.equals(false),
               ))
               .get();
-      if (gpsPoints.isNotEmpty || detections.isNotEmpty) {
-        await queue.upsertAggregate(
+      if (gpsPoints.isNotEmpty || detections.isNotEmpty || surveys.isNotEmpty) {
+        final trackItem = await queue.upsertAggregate(
           missionId: mission.id,
           missionLocalId: mission.id,
           kind: 'track',
@@ -124,9 +156,43 @@ class SyncService {
             sources: {
               'gpsPoints': gpsPoints.map((row) => row.id).toList(),
               'detections': detections.map((row) => row.id).toList(),
+              'surveys': surveys.map((row) => row.id).toList(),
             },
           ).encode(),
         );
+        if (surveys.isNotEmpty) {
+          final surveyIds = surveys.map((row) => row.id).toList();
+          final videos =
+              await (_db.select(_db.syncItems)..where(
+                    (item) =>
+                        item.kind.equals('video') &
+                        item.surveyLocalId.isIn(surveyIds) &
+                        item.status.isNotValue('sent'),
+                  ))
+                  .get();
+          for (final video in videos) {
+            await queue.addDependency(
+              syncItemId: video.id,
+              dependsOnSyncItemId: trackItem.id,
+            );
+          }
+          if (anomalyItem != null) {
+            final linkedAnomalies =
+                await (_db.select(_db.anomalies)..where(
+                      (row) =>
+                          row.id.isIn(anomalies.map((row) => row.id)) &
+                          row.missionId.equals(mission.id) &
+                          row.surveyId.isIn(surveyIds),
+                    ))
+                    .get();
+            if (linkedAnomalies.isNotEmpty) {
+              await queue.addDependency(
+                syncItemId: anomalyItem.id,
+                dependsOnSyncItemId: trackItem.id,
+              );
+            }
+          }
+        }
       }
     }
 
@@ -377,116 +443,148 @@ class SyncService {
     }
   }
 
-  Future<void> _markSent(SyncItem item) => _db.transaction(() async {
-    final rawSnapshot = item.sourceSnapshotJson;
-    final sourceSnapshot = rawSnapshot == null
-        ? null
-        : SyncSourceSnapshot.decode(rawSnapshot);
-    final missionLocalId = item.missionLocalId;
+  Future<void> _markSent(SyncItem item) async {
+    await _db.transaction(() async {
+      final rawSnapshot = item.sourceSnapshotJson;
+      final sourceSnapshot = rawSnapshot == null
+          ? null
+          : SyncSourceSnapshot.decode(rawSnapshot);
+      final missionLocalId = item.missionLocalId;
 
-    switch (item.kind) {
-      case 'anomalies':
-        final ids = sourceSnapshot?.sources['anomalies'] ?? const <int>[];
-        if (missionLocalId != null && ids.isNotEmpty) {
-          await (_db.update(_db.anomalies)..where(
-                (row) =>
-                    row.id.isIn(ids) &
-                    row.missionId.equals(missionLocalId) &
-                    row.synced.equals(false),
-              ))
-              .write(const AnomaliesCompanion(synced: Value(true)));
-        }
-        break;
-      case 'radar':
-        final ids = sourceSnapshot?.sources['speedMeasures'] ?? const <int>[];
-        if (missionLocalId != null && ids.isNotEmpty) {
-          await (_db.update(_db.speedMeasures)..where(
-                (row) =>
-                    row.id.isIn(ids) &
-                    row.missionId.equals(missionLocalId) &
-                    row.attached.equals(true) &
-                    row.synced.equals(false),
-              ))
-              .write(const SpeedMeasuresCompanion(synced: Value(true)));
-        }
-        final speedPointIds =
-            sourceSnapshot?.sources['speedPoints'] ?? const <int>[];
-        if (missionLocalId != null) {
-          for (final speedPointId in speedPointIds) {
-            final measures = await (_db.select(
-              _db.speedMeasures,
-            )..where((row) => row.speedPointId.equals(speedPointId))).get();
-            final fullySynced =
-                measures.isNotEmpty &&
-                measures.every(
-                  (measure) =>
-                      measure.missionId == missionLocalId &&
-                      measure.attached &&
-                      measure.synced,
-                );
-            await (_db.update(_db.speedPoints)..where(
-                  (point) =>
-                      point.id.equals(speedPointId) &
-                      point.missionId.equals(missionLocalId),
+      switch (item.kind) {
+        case 'anomalies':
+          final ids = sourceSnapshot?.sources['anomalies'] ?? const <int>[];
+          if (missionLocalId != null && ids.isNotEmpty) {
+            await (_db.update(_db.anomalies)..where(
+                  (row) =>
+                      row.id.isIn(ids) &
+                      row.missionId.equals(missionLocalId) &
+                      row.synced.equals(false),
                 ))
-                .write(
-                  SpeedPointsCompanion(
-                    syncStatus: Value(fullySynced ? 'sent' : 'pending'),
-                  ),
-                );
+                .write(const AnomaliesCompanion(synced: Value(true)));
           }
-        }
-        break;
-      case 'track':
-        final gpsIds = sourceSnapshot?.sources['gpsPoints'] ?? const <int>[];
-        final detectionIds =
-            sourceSnapshot?.sources['detections'] ?? const <int>[];
-        if (missionLocalId != null && gpsIds.isNotEmpty) {
-          await (_db.update(_db.gpsPoints)..where(
-                (row) =>
-                    row.id.isIn(gpsIds) &
-                    row.missionId.equals(missionLocalId) &
-                    row.synced.equals(false),
-              ))
-              .write(const GpsPointsCompanion(synced: Value(true)));
-        }
-        if (missionLocalId != null && detectionIds.isNotEmpty) {
-          await (_db.update(_db.detections)..where(
-                (row) =>
-                    row.id.isIn(detectionIds) &
-                    row.missionId.equals(missionLocalId) &
-                    row.synced.equals(false),
-              ))
-              .write(const DetectionsCompanion(synced: Value(true)));
-        }
-        break;
-      case 'proof':
-        final proofId = item.workProofLocalId ?? sourceSnapshot?.ownerId;
-        if (proofId != null) {
-          await (_db.update(_db.workProofs)..where(
-                (row) => row.id.equals(proofId) & row.status.equals('ready'),
-              ))
-              .write(const WorkProofsCompanion(status: Value('sent')));
-        }
-        break;
-    }
+          break;
+        case 'radar':
+          final ids = sourceSnapshot?.sources['speedMeasures'] ?? const <int>[];
+          if (missionLocalId != null && ids.isNotEmpty) {
+            await (_db.update(_db.speedMeasures)..where(
+                  (row) =>
+                      row.id.isIn(ids) &
+                      row.missionId.equals(missionLocalId) &
+                      row.attached.equals(true) &
+                      row.synced.equals(false),
+                ))
+                .write(const SpeedMeasuresCompanion(synced: Value(true)));
+          }
+          final speedPointIds =
+              sourceSnapshot?.sources['speedPoints'] ?? const <int>[];
+          if (missionLocalId != null) {
+            for (final speedPointId in speedPointIds) {
+              final measures = await (_db.select(
+                _db.speedMeasures,
+              )..where((row) => row.speedPointId.equals(speedPointId))).get();
+              final fullySynced =
+                  measures.isNotEmpty &&
+                  measures.every(
+                    (measure) =>
+                        measure.missionId == missionLocalId &&
+                        measure.attached &&
+                        measure.synced,
+                  );
+              await (_db.update(_db.speedPoints)..where(
+                    (point) =>
+                        point.id.equals(speedPointId) &
+                        point.missionId.equals(missionLocalId),
+                  ))
+                  .write(
+                    SpeedPointsCompanion(
+                      syncStatus: Value(fullySynced ? 'sent' : 'pending'),
+                    ),
+                  );
+            }
+          }
+          break;
+        case 'track':
+          final gpsIds = sourceSnapshot?.sources['gpsPoints'] ?? const <int>[];
+          final detectionIds =
+              sourceSnapshot?.sources['detections'] ?? const <int>[];
+          final surveyIds = sourceSnapshot?.sources['surveys'] ?? const <int>[];
+          if (missionLocalId != null && gpsIds.isNotEmpty) {
+            await (_db.update(_db.gpsPoints)..where(
+                  (row) =>
+                      row.id.isIn(gpsIds) &
+                      row.missionId.equals(missionLocalId) &
+                      row.synced.equals(false),
+                ))
+                .write(const GpsPointsCompanion(synced: Value(true)));
+          }
+          if (missionLocalId != null && detectionIds.isNotEmpty) {
+            await (_db.update(_db.detections)..where(
+                  (row) =>
+                      row.id.isIn(detectionIds) &
+                      row.missionId.equals(missionLocalId) &
+                      row.synced.equals(false),
+                ))
+                .write(const DetectionsCompanion(synced: Value(true)));
+          }
+          if (missionLocalId != null && surveyIds.isNotEmpty) {
+            await (_db.update(_db.surveys)..where(
+                  (row) =>
+                      row.id.isIn(surveyIds) &
+                      row.missionId.equals(missionLocalId) &
+                      row.syncStatus.isNotValue('sent'),
+                ))
+                .write(const SurveysCompanion(syncStatus: Value('sent')));
+          }
+          break;
+        case 'proof':
+          final proofId = item.workProofLocalId ?? sourceSnapshot?.ownerId;
+          if (proofId != null) {
+            await (_db.update(_db.workProofs)..where(
+                  (row) => row.id.equals(proofId) & row.status.equals('ready'),
+                ))
+                .write(const WorkProofsCompanion(status: Value('sent')));
+          }
+          break;
+        case 'video':
+          break;
+      }
 
-    final updated =
-        await (_db.update(_db.syncItems)..where(
-              (row) => row.id.equals(item.id) & row.status.equals('sending'),
-            ))
-            .write(
-              SyncItemsCompanion(
-                status: const Value('sent'),
-                sentBytes: Value(item.totalBytes),
-                lastError: const Value(null),
-                nextAttemptAt: const Value(null),
-              ),
-            );
-    if (updated != 1) {
-      throw StateError('Sync item ${item.id} changed during processing.');
+      final updated =
+          await (_db.update(_db.syncItems)..where(
+                (row) => row.id.equals(item.id) & row.status.equals('sending'),
+              ))
+              .write(
+                SyncItemsCompanion(
+                  status: const Value('sent'),
+                  sentBytes: Value(item.totalBytes),
+                  lastError: const Value(null),
+                  nextAttemptAt: const Value(null),
+                ),
+              );
+      if (updated != 1) {
+        throw StateError('Sync item ${item.id} changed during processing.');
+      }
+    });
+
+    if (item.kind == 'video' && item.filePath != null) {
+      try {
+        final file = File(item.filePath!);
+        if (await file.exists()) await file.delete();
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'sync service',
+            context: ErrorDescription(
+              'while removing the confirmed local video for sync item ${item.id}',
+            ),
+          ),
+        );
+      }
     }
-  });
+  }
 
   Future<void> _markFailed(int id, Object error, DateTime attemptedAt) =>
       _patch(

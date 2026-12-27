@@ -441,4 +441,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get noProofs => 'Aucune preuve demandée.';
+
+  @override
+  String get refreshProofRequests => 'Actualiser les demandes de preuve';
+
+  @override
+  String get proofRequestRefreshFailed =>
+      'Impossible d\'actualiser les demandes. Les données locales sont conservées.';
 }

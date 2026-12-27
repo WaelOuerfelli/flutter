@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,7 +9,6 @@ import '../../core/db/app_database.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../l10n/app_localizations.dart';
-import 'mock_transport.dart';
 import 'sync_providers.dart';
 
 class SyncScreen extends ConsumerStatefulWidget {
@@ -316,11 +314,6 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 : const Icon(Icons.sync),
             label: Text(anyFailed ? t.retryBtn : t.syncBtn),
           ),
-          if (kDebugMode)
-            TextButton(
-              onPressed: () => MockTransport.dropAt = 0.6,
-              child: const Text('DEBUG · Simuler une coupure à 60 %'),
-            ),
         ],
       ),
     );

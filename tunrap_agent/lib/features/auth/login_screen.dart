@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,8 +33,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _busy = true;
       _error = null;
     });
-    final res =
-        await ref.read(authRepositoryProvider).verify(_badge.text, _pin.text);
+    final res = await ref
+        .read(authRepositoryProvider)
+        .signIn(_badge.text, _pin.text);
     if (!mounted) return;
     if (res == LoginResult.ok) {
       // Le routeur redirige automatiquement vers /missions.
@@ -46,7 +46,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
     setState(() {
       _busy = false;
-      _error = res == LoginResult.unknownBadge ? t.errBadge : t.errPin;
+      _error = switch (res) {
+        LoginResult.unknownBadge => t.errBadge,
+        LoginResult.wrongPin => t.errPin,
+        LoginResult.remoteFailure => t.syncFailed,
+        LoginResult.ok => null,
+      };
     });
   }
 
@@ -76,14 +81,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     Text(
                       t.loginTitle,
                       style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 32,
-                          fontWeight: FontWeight.w600,
-                          height: 1.15),
+                        color: Colors.white,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                      ),
                     ),
                     const SizedBox(height: 8),
-                    Text(t.loginSubtitle,
-                        style: const TextStyle(color: Colors.white70)),
+                    Text(
+                      t.loginSubtitle,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
                   ],
                 ),
               ),
@@ -105,7 +113,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: _badge,
                     textCapitalization: TextCapitalization.characters,
                     decoration: InputDecoration(
-                        labelText: t.badge, border: const OutlineInputBorder()),
+                      labelText: t.badge,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -114,21 +124,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     keyboardType: TextInputType.number,
                     maxLength: 6,
                     decoration: InputDecoration(
-                        labelText: t.pin,
-                        counterText: '',
-                        border: const OutlineInputBorder()),
+                      labelText: t.pin,
+                      counterText: '',
+                      border: const OutlineInputBorder(),
+                    ),
                     onSubmitted: (_) => _submit(),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(
                       children: [
-                        const Icon(Icons.shield_outlined,
-                            size: 16, color: Colors.green),
+                        const Icon(
+                          Icons.shield_outlined,
+                          size: 16,
+                          color: Colors.green,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text(t.offlineNote,
-                              style: const TextStyle(fontSize: 12)),
+                          child: Text(
+                            t.offlineNote,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ],
                     ),
@@ -136,8 +152,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(_error!,
-                          style: const TextStyle(color: Colors.red)),
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
                     ),
                   FilledButton(
                     onPressed: _busy ? null : _submit,
@@ -145,15 +163,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ? const SizedBox(
                             height: 22,
                             width: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2))
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : Text(t.login),
                   ),
                   TextButton(
-                    onPressed: () =>
-                        ref.read(localeProvider.notifier).toggle(),
-                    child: Text(locale.languageCode == 'fr'
-                        ? 'العربية'
-                        : 'Français'),
+                    onPressed: () => ref.read(localeProvider.notifier).toggle(),
+                    child: Text(
+                      locale.languageCode == 'fr' ? 'العربية' : 'Français',
+                    ),
                   ),
                 ],
               ),

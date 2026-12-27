@@ -135,5 +135,7 @@
   "wEclairage": "إنارة الممر",
   "takePhoto": "التقاط الصورة",
   "sendProof": "إرسال الإثبات",
-  "noProofs": "لا توجد إثباتات مطلوبة."
+  "noProofs": "لا توجد إثباتات مطلوبة.",
+  "refreshProofRequests": "تحديث طلبات الإثبات",
+  "proofRequestRefreshFailed": "تعذر تحديث الطلبات. تم الاحتفاظ بالبيانات المحلية."
 }

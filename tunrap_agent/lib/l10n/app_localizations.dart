@@ -910,6 +910,18 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Aucune preuve demandée.'**
   String get noProofs;
+
+  /// No description provided for @refreshProofRequests.
+  ///
+  /// In fr, this message translates to:
+  /// **'Actualiser les demandes de preuve'**
+  String get refreshProofRequests;
+
+  /// No description provided for @proofRequestRefreshFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'actualiser les demandes. Les données locales sont conservées.'**
+  String get proofRequestRefreshFailed;
 }
 
 class _AppLocalizationsDelegate

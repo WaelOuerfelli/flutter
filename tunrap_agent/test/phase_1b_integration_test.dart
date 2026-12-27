@@ -275,7 +275,7 @@ void main() {
       )..where((row) => row.id.equals(firstMeasure.speedPointId))).getSingle();
       expect(sentPoint.syncStatus, 'sent');
       expect((await db.select(db.anomalies).getSingle()).synced, isTrue);
-      expect((await db.select(db.gpsPoints).getSingle()).synced, isTrue);
+      expect((await db.select(db.gpsPoints).getSingle()).synced, isFalse);
       expect((await db.select(db.workProofs).getSingle()).status, 'sent');
       expect(
         (await db.select(db.photos).get()).every(

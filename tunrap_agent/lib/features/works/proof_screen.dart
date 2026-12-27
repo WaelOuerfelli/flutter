@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -11,6 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/files.dart';
 import '../../l10n/app_localizations.dart';
 import 'work_proof_repository.dart';
+import 'work_proof_checklist.dart';
 import 'works_providers.dart';
 import 'works_screen.dart' show statusBadge;
 
@@ -141,10 +143,31 @@ class _ProofScreenState extends ConsumerState<ProofScreen> {
       _error = null;
     });
     try {
-      await ref.read(workProofRepositoryProvider).markReady(proofId);
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw const WorkProofLocationUnavailableException();
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw const WorkProofLocationUnavailableException();
+      }
+      final position = await Geolocator.getCurrentPosition();
+      await ref
+          .read(workProofRepositoryProvider)
+          .markReady(
+            proofId,
+            submittedAt: DateTime.now(),
+            latitude: position.latitude,
+            longitude: position.longitude,
+          );
       if (mounted) context.pop();
     } on WorkProofAfterPhotoMissingException {
       if (mounted) setState(() => _error = t.proofPhotoMissing);
+    } on WorkProofLocationUnavailableException {
+      if (mounted) setState(() => _error = t.locationDenied);
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -169,8 +192,8 @@ class _ProofScreenState extends ConsumerState<ProofScreen> {
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(body: Center(child: Text('$e'))),
       data: (w) {
-        final requiredCodes = (jsonDecode(w.requiredJson) as List)
-            .cast<String>();
+        final requiredItems = decodeWorkProofChecklist(w.requiredJson);
+        final requiredCodes = requiredItems.map((item) => item.code).toList();
         final checked = (jsonDecode(w.checklistJson) as List)
             .cast<String>()
             .toSet();
@@ -254,13 +277,18 @@ class _ProofScreenState extends ConsumerState<ProofScreen> {
               Card(
                 child: Column(
                   children: [
-                    for (final code in requiredCodes)
+                    for (final item in requiredItems)
                       CheckboxListTile(
-                        value: checked.contains(code),
+                        value: checked.contains(item.code),
                         onChanged: w.status == 'toVerify' && !_busy
-                            ? (_) => _toggle(w.id, code)
+                            ? (_) => _toggle(w.id, item.code)
                             : null,
-                        title: Text(_label(t, code)),
+                        title: Text(
+                          item.labelFor(
+                                Localizations.localeOf(context).languageCode,
+                              ) ??
+                              _label(t, item.code),
+                        ),
                         controlAffinity: ListTileControlAffinity.leading,
                       ),
                   ],

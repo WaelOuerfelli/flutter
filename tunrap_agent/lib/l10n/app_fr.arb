@@ -135,5 +135,7 @@
   "wEclairage": "Éclairage du passage",
   "takePhoto": "Prendre la photo",
   "sendProof": "Envoyer la preuve",
-  "noProofs": "Aucune preuve demandée."
+  "noProofs": "Aucune preuve demandée.",
+  "refreshProofRequests": "Actualiser les demandes de preuve",
+  "proofRequestRefreshFailed": "Impossible d'actualiser les demandes. Les données locales sont conservées."
 }

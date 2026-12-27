@@ -231,6 +231,7 @@ class SyncQueueRepository {
   Future<int> enqueueVideo({
     required String missionId,
     required String missionLocalId,
+    required int surveyLocalId,
     required int totalBytes,
     required String detail,
     required String filePath,
@@ -243,6 +244,7 @@ class SyncQueueRepository {
             SyncItemsCompanion.insert(
               missionId: missionId,
               missionLocalId: Value(missionLocalId),
+              surveyLocalId: Value(surveyLocalId),
               kind: 'video',
               detail: Value(detail),
               filePath: Value(filePath),
@@ -252,6 +254,28 @@ class SyncQueueRepository {
           ),
     );
   });
+
+  Future<void> addDependency({
+    required int syncItemId,
+    required int dependsOnSyncItemId,
+  }) {
+    if (syncItemId == dependsOnSyncItemId) {
+      throw ArgumentError('A sync item cannot depend on itself.');
+    }
+    return _mutex.protect(() async {
+      await _db.transaction(() async {
+        await _db
+            .into(_db.syncItemDependencies)
+            .insert(
+              SyncItemDependenciesCompanion.insert(
+                syncItemId: syncItemId,
+                dependsOnSyncItemId: dependsOnSyncItemId,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      });
+    });
+  }
 }
 
 class _QueueMutex {

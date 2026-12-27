@@ -135,8 +135,18 @@ class _SurveyScreenState extends ConsumerState<SurveyScreen> {
     } else {
       try {
         final file = await cam.stopVideoRecording();
+        final surveyId = ref.read(surveyProvider).surveyId;
+        if (surveyId == null) {
+          throw StateError('The active recording has no local Survey ID.');
+        }
         await ctrl.stop();
-        await ref.read(videoRepositoryProvider).saveRecording(m.id, file);
+        await ref
+            .read(videoRepositoryProvider)
+            .saveRecording(
+              missionId: m.id,
+              surveyLocalId: surveyId,
+              file: file,
+            );
         _showMessage(t.videoSaved);
       } catch (error) {
         if (ref.read(surveyProvider).recording) {

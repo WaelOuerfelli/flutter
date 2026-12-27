@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../l10n/app_localizations.dart';
+import 'proof_request_api_repository.dart';
 import 'works_providers.dart';
 
 class WorksScreen extends ConsumerWidget {
@@ -15,8 +17,46 @@ class WorksScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(t.worksTitle,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t.worksTitle,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: t.refreshProofRequests,
+                onPressed: () async {
+                  try {
+                    await ref
+                        .read(proofRequestApiRepositoryProvider)
+                        .refreshPendingRequests();
+                  } catch (error, stackTrace) {
+                    FlutterError.reportError(
+                      FlutterErrorDetails(
+                        exception: error,
+                        stack: stackTrace,
+                        library: 'works screen',
+                        context: ErrorDescription(
+                          'while refreshing proof requests',
+                        ),
+                      ),
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(t.proofRequestRefreshFailed)),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           if (proofs.isEmpty) Center(child: Text(t.noProofs)),
           for (final w in proofs)

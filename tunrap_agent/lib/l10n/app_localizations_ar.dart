@@ -434,4 +434,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noProofs => 'لا توجد إثباتات مطلوبة.';
+
+  @override
+  String get refreshProofRequests => 'تحديث طلبات الإثبات';
+
+  @override
+  String get proofRequestRefreshFailed =>
+      'تعذر تحديث الطلبات. تم الاحتفاظ بالبيانات المحلية.';
 }
