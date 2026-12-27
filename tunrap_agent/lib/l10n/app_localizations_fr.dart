@@ -292,6 +292,42 @@ class AppLocalizationsFr extends AppLocalizations {
   String get invalidSpeed => 'Vitesse invalide (5 à 200 km/h)';
 
   @override
+  String get radarNewLotHint =>
+      'La prochaine mesure ouvrira un nouveau lot radar.';
+
+  @override
+  String get radarMultipleOpenLots =>
+      'Plusieurs lots radar sont ouverts pour cette mission. Aucune saisie ni clôture n\'est possible avant résolution.';
+
+  @override
+  String get radarLotInconsistent =>
+      'Les lots radar contiennent des associations incohérentes. Vérifiez les données locales avant de continuer.';
+
+  @override
+  String get radarSaveFailed =>
+      'Impossible d\'enregistrer la mesure radar. Les données existantes sont conservées; réessayez.';
+
+  @override
+  String get radarCloseFailed =>
+      'Impossible de clôturer ce lot radar. Réessayez.';
+
+  @override
+  String get radarGpsUnavailable =>
+      'Position non associée : fix absent, âgé de plus de 30 s ou précision supérieure à 20 m. PK et coordonnées laissés vides.';
+
+  @override
+  String get radarApproximatePk =>
+      'PK estimé par projection en ligne droite (non précis)';
+
+  @override
+  String get radarLoadFailed =>
+      'Impossible de charger les lots radar. Vérifiez la base locale avant de continuer.';
+
+  @override
+  String get radarAppTimestampHint =>
+      'L\'heure est celle de la saisie dans l\'application, pas une heure fournie par le radar.';
+
+  @override
   String get syncTitle => 'Synchronisation';
 
   @override

@@ -635,6 +635,60 @@ abstract class AppLocalizations {
   /// **'Vitesse invalide (5 à 200 km/h)'**
   String get invalidSpeed;
 
+  /// No description provided for @radarNewLotHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'La prochaine mesure ouvrira un nouveau lot radar.'**
+  String get radarNewLotHint;
+
+  /// No description provided for @radarMultipleOpenLots.
+  ///
+  /// In fr, this message translates to:
+  /// **'Plusieurs lots radar sont ouverts pour cette mission. Aucune saisie ni clôture n\'est possible avant résolution.'**
+  String get radarMultipleOpenLots;
+
+  /// No description provided for @radarLotInconsistent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Les lots radar contiennent des associations incohérentes. Vérifiez les données locales avant de continuer.'**
+  String get radarLotInconsistent;
+
+  /// No description provided for @radarSaveFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'enregistrer la mesure radar. Les données existantes sont conservées; réessayez.'**
+  String get radarSaveFailed;
+
+  /// No description provided for @radarCloseFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible de clôturer ce lot radar. Réessayez.'**
+  String get radarCloseFailed;
+
+  /// No description provided for @radarGpsUnavailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Position non associée : fix absent, âgé de plus de 30 s ou précision supérieure à 20 m. PK et coordonnées laissés vides.'**
+  String get radarGpsUnavailable;
+
+  /// No description provided for @radarApproximatePk.
+  ///
+  /// In fr, this message translates to:
+  /// **'PK estimé par projection en ligne droite (non précis)'**
+  String get radarApproximatePk;
+
+  /// No description provided for @radarLoadFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible de charger les lots radar. Vérifiez la base locale avant de continuer.'**
+  String get radarLoadFailed;
+
+  /// No description provided for @radarAppTimestampHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'L\'heure est celle de la saisie dans l\'application, pas une heure fournie par le radar.'**
+  String get radarAppTimestampHint;
+
   /// No description provided for @syncTitle.
   ///
   /// In fr, this message translates to:

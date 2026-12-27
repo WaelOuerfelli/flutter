@@ -288,6 +288,39 @@ class AppLocalizationsAr extends AppLocalizations {
   String get invalidSpeed => 'سرعة غير صالحة (5 إلى 200 كم/س)';
 
   @override
+  String get radarNewLotHint => 'ستنشئ القراءة التالية مجموعة رادار جديدة.';
+
+  @override
+  String get radarMultipleOpenLots =>
+      'توجد عدة مجموعات رادار مفتوحة لهذه المهمة. أوقف الإدخال والإغلاق حتى حلّ التعارض.';
+
+  @override
+  String get radarLotInconsistent =>
+      'توجد روابط غير متسقة في مجموعات الرادار. تحقق من البيانات المحلية قبل المتابعة.';
+
+  @override
+  String get radarSaveFailed =>
+      'تعذر حفظ قياس الرادار. البيانات الموجودة محفوظة؛ أعد المحاولة.';
+
+  @override
+  String get radarCloseFailed => 'تعذر إغلاق مجموعة الرادار. أعد المحاولة.';
+
+  @override
+  String get radarGpsUnavailable =>
+      'لم يُربط الموقع: لا توجد إشارة أو تجاوز عمرها 30 ثانية أو دقتها أسوأ من 20 متراً. تُرك PK والإحداثيات فارغة.';
+
+  @override
+  String get radarApproximatePk => 'PK تقديري بإسقاط خط مستقيم (غير دقيق)';
+
+  @override
+  String get radarLoadFailed =>
+      'تعذر تحميل مجموعات الرادار. تحقق من قاعدة البيانات المحلية قبل المتابعة.';
+
+  @override
+  String get radarAppTimestampHint =>
+      'الوقت هو وقت الإدخال في التطبيق، وليس وقتاً وارداً من جهاز الرادار.';
+
+  @override
   String get syncTitle => 'المزامنة';
 
   @override

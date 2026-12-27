@@ -346,6 +346,13 @@ class SurveyController extends Notifier<SurveyState> {
       pk: pk,
       segment: seg,
       speedKmh: max(0, p.speed * 3.6),
+      gpsSnapshot: SurveyGpsSnapshot(
+        latitude: p.latitude,
+        longitude: p.longitude,
+        timestamp: p.timestamp,
+        accuracyMeters: p.accuracy,
+        estimatedPk: pk,
+      ),
     );
     if (seg + 1 > m.doneSegments) {
       await (_db.update(_db.missions)..where((x) => x.id.equals(m.id))).write(
