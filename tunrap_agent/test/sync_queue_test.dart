@@ -17,6 +17,28 @@ void main() {
 
   tearDown(() => db.close());
 
+  test('reads prior v1 manifests and round-trips v2 relation links', () {
+    final oldSnapshot = SyncSourceSnapshot.decode(
+      '{"version":1,"sources":{"gpsPoints":[3]}}',
+    );
+    expect(oldSnapshot.sources['gpsPoints'], [3]);
+    expect(oldSnapshot.links, isEmpty);
+
+    final current = SyncSourceSnapshot(
+      sources: const {
+        'anomalies': [8],
+        'anomalyPhotos': [12],
+      },
+      links: const {
+        'anomalyPhotos': [SyncSourceLink(sourceId: 8, relatedId: 12)],
+      },
+    );
+    final decoded = SyncSourceSnapshot.decode(current.encode());
+    expect(decoded.sources['anomalies'], [8]);
+    expect(decoded.sources['anomalyPhotos'], [12]);
+    expect(decoded.links['anomalyPhotos'], current.links['anomalyPhotos']);
+  });
+
   test(
     'aggregate upsert is repeatable and resets only a changed batch',
     () async {
@@ -172,35 +194,133 @@ void main() {
     },
   );
 
-  test('marks only source rows captured before sending', () async {
-    await _insertMission(db);
-    final firstAnomalyId = await _insertAnomaly(db, missionId: 'mission-1');
-    final transport = _RecordingTransport(
-      duringSend: (_) async {
-        await _insertAnomaly(db, missionId: 'mission-1');
-      },
-    );
-    final service = SyncService(db, transport);
+  test(
+    'only finalizes captured IDs and queues writes created during sending',
+    () async {
+      await _insertMission(db);
+      final firstAnomalyId = await _insertAnomaly(db, missionId: 'mission-1');
+      final deletedAnomalyId = await _insertAnomaly(db, missionId: 'mission-1');
+      late int newAnomalyId;
+      final transport = _RecordingTransport(
+        duringSend: (_) async {
+          await (db.update(
+            db.anomalies,
+          )..where((row) => row.id.equals(firstAnomalyId))).write(
+            const AnomaliesCompanion(
+              comment: Value('edited during processing'),
+            ),
+          );
+          await (db.delete(
+            db.anomalies,
+          )..where((row) => row.id.equals(deletedAnomalyId))).go();
+          newAnomalyId = await _insertAnomaly(db, missionId: 'mission-1');
+        },
+      );
+      final service = SyncService(db, transport);
 
-    expect(await service.run(), isTrue);
-    final anomalies = await db.select(db.anomalies).get();
-    expect(
-      anomalies.singleWhere((row) => row.id == firstAnomalyId).synced,
-      isTrue,
-    );
-    expect(
-      anomalies.singleWhere((row) => row.id != firstAnomalyId).synced,
-      isFalse,
-    );
+      expect(await service.run(), isFalse);
+      final anomalies = await db.select(db.anomalies).get();
+      final editedRow = anomalies.singleWhere(
+        (row) => row.id == firstAnomalyId,
+      );
+      expect(editedRow.comment, 'edited during processing');
+      expect(editedRow.synced, isTrue);
+      expect(anomalies.map((row) => row.id), contains(newAnomalyId));
+      expect(
+        anomalies.singleWhere((row) => row.id == newAnomalyId).synced,
+        isFalse,
+      );
 
-    final sentItem = (await db.select(db.syncItems).get()).single;
-    expect(sentItem.status, 'sent');
-    expect(
-      SyncSourceSnapshot.decode(sentItem.sourceSnapshotJson!)
-          .sources['anomalies'],
-      [firstAnomalyId],
-    );
-  });
+      final items = await db.select(db.syncItems).get();
+      expect(items, hasLength(2));
+      final sentItem = items.singleWhere((item) => item.status == 'sent');
+      expect(sentItem.status, 'sent');
+      expect(
+        SyncSourceSnapshot.decode(sentItem.sourceSnapshotJson!)
+            .sources['anomalies'],
+        [firstAnomalyId, deletedAnomalyId],
+      );
+      final pendingItem = items.singleWhere((item) => item.status == 'pending');
+      expect(
+        SyncSourceSnapshot.decode(pendingItem.sourceSnapshotJson!)
+            .sources['anomalies'],
+        [newAnomalyId],
+      );
+    },
+  );
+
+  test(
+    'rehydrates legacy NULL manifests without inventing unknown IDs',
+    () async {
+      await _insertMission(db);
+      final anomalyId = await _insertAnomaly(db, missionId: 'mission-1');
+      final legacyItemId = await db
+          .into(db.syncItems)
+          .insert(
+            SyncItemsCompanion.insert(
+              missionId: 'mission-1',
+              kind: 'anomalies',
+              totalBytes: 400,
+            ),
+          );
+
+      expect(await SyncService(db, _RecordingTransport()).run(), isTrue);
+
+      final items = await db.select(db.syncItems).get();
+      expect(items, hasLength(1));
+      expect(items.single.id, legacyItemId);
+      expect(items.single.status, 'sent');
+      expect(items.single.sourceSnapshotJson, isNotNull);
+      expect(
+        SyncSourceSnapshot.decode(items.single.sourceSnapshotJson!)
+            .sources['anomalies'],
+        [anomalyId],
+      );
+      expect((await db.select(db.anomalies).getSingle()).synced, isTrue);
+
+      await SyncService(db, _RecordingTransport()).collect();
+      expect(await db.select(db.syncItems).get(), hasLength(1));
+    },
+  );
+
+  test(
+    'requeues sources omitted by an already-sent legacy item once',
+    () async {
+      await _insertMission(db);
+      final anomalyId = await _insertAnomaly(db, missionId: 'mission-1');
+      await db
+          .into(db.syncItems)
+          .insert(
+            SyncItemsCompanion.insert(
+              missionId: 'mission-1',
+              kind: 'anomalies',
+              totalBytes: 400,
+              status: const Value('sent'),
+            ),
+          );
+
+      expect(await SyncService(db, _RecordingTransport()).run(), isTrue);
+      final items = await db.select(db.syncItems).get();
+      expect(items, hasLength(2));
+      expect(items.where((item) => item.status == 'sent'), hasLength(2));
+      expect(
+        items.singleWhere((item) => item.sourceSnapshotJson == null).status,
+        'sent',
+      );
+      expect((await db.select(db.anomalies).getSingle()).synced, isTrue);
+      expect(
+        SyncSourceSnapshot.decode(
+          items
+              .singleWhere((item) => item.sourceSnapshotJson != null)
+              .sourceSnapshotJson!,
+        ).sources['anomalies'],
+        [anomalyId],
+      );
+
+      await SyncService(db, _RecordingTransport()).collect();
+      expect(await db.select(db.syncItems).get(), hasLength(2));
+    },
+  );
 
   test(
     'successful queue processing preserves the existing proof transition',
@@ -213,6 +333,58 @@ void main() {
       final proof = await db.select(db.workProofs).getSingle();
       expect(proof.status, 'sent');
       expect((await db.select(db.syncItems).getSingle()).status, 'sent');
+    },
+  );
+
+  test(
+    'SpeedPoint status follows its attached measures through retry',
+    () async {
+      await _insertMission(db);
+      final speedPointId = await db
+          .into(db.speedPoints)
+          .insert(SpeedPointsCompanion.insert(missionId: 'mission-1'));
+      final measureId = await db
+          .into(db.speedMeasures)
+          .insert(
+            SpeedMeasuresCompanion.insert(
+              missionId: 'mission-1',
+              speedPointId: Value(speedPointId),
+              segmentIndex: 2,
+              speedKmh: 72,
+              attached: const Value(true),
+              createdAt: DateTime.now(),
+            ),
+          );
+      final service = SyncService(db, _RecordingTransport());
+      await service.collect();
+      final radarItem = (await db.select(db.syncItems).getSingle());
+      expect(radarItem.kind, 'radar');
+
+      expect(
+        await SyncService(
+          db,
+          _RecordingTransport(failIds: {radarItem.id}),
+        ).run(),
+        isFalse,
+      );
+      var point = (await (db.select(
+        db.speedPoints,
+      )..where((row) => row.id.equals(speedPointId))).getSingle());
+      var measure = (await (db.select(
+        db.speedMeasures,
+      )..where((row) => row.id.equals(measureId))).getSingle());
+      expect(point.syncStatus, 'pending');
+      expect(measure.synced, isFalse);
+
+      expect(await SyncService(db, _RecordingTransport()).run(), isTrue);
+      point = await (db.select(
+        db.speedPoints,
+      )..where((row) => row.id.equals(speedPointId))).getSingle();
+      measure = await (db.select(
+        db.speedMeasures,
+      )..where((row) => row.id.equals(measureId))).getSingle();
+      expect(point.syncStatus, 'sent');
+      expect(measure.synced, isTrue);
     },
   );
 

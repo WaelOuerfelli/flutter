@@ -136,18 +136,28 @@ class AppDatabase extends _$AppDatabase {
     final proofIds = (await select(
       workProofs,
     ).get()).map((row) => row.id).toSet();
-    final oldItems = await select(syncItems).get();
+    final oldItems = await customSelect(
+      'SELECT id, mission_id, mission_local_id, work_proof_local_id, kind '
+      'FROM sync_items',
+    ).get();
 
     for (final row in oldItems) {
-      if (row.missionLocalId != null || row.workProofLocalId != null) continue;
+      final missionLocalId = row.read<String?>('mission_local_id');
+      final workProofLocalId = row.read<String?>('work_proof_local_id');
+      if (missionLocalId != null || workProofLocalId != null) continue;
+      final id = row.read<int>('id');
+      final missionId = row.read<String>('mission_id');
+      final kind = row.read<String>('kind');
 
-      if (const {'anomalies', 'radar', 'track', 'video'}.contains(row.kind) &&
-          missionIds.contains(row.missionId)) {
-        await (update(syncItems)..where((item) => item.id.equals(row.id)))
-            .write(SyncItemsCompanion(missionLocalId: Value(row.missionId)));
-      } else if (row.kind == 'proof' && proofIds.contains(row.missionId)) {
-        await (update(syncItems)..where((item) => item.id.equals(row.id)))
-            .write(SyncItemsCompanion(workProofLocalId: Value(row.missionId)));
+      if (const {'anomalies', 'radar', 'track', 'video'}.contains(kind) &&
+          missionIds.contains(missionId)) {
+        await (update(syncItems)..where((item) => item.id.equals(id))).write(
+          SyncItemsCompanion(missionLocalId: Value(missionId)),
+        );
+      } else if (kind == 'proof' && proofIds.contains(missionId)) {
+        await (update(syncItems)..where((item) => item.id.equals(id))).write(
+          SyncItemsCompanion(workProofLocalId: Value(missionId)),
+        );
       }
     }
   }

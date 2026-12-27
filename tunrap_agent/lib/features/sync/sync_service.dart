@@ -32,6 +32,10 @@ class SyncService {
               ))
               .get();
       if (anomalies.isNotEmpty) {
+        final anomalyIds = anomalies.map((row) => row.id).toList();
+        final photoLinks = await (_db.select(
+          _db.anomalyPhotos,
+        )..where((link) => link.anomalyId.isIn(anomalyIds))).get();
         var bytes = anomalies.length * 400;
         var photos = 0;
         for (final anomaly in anomalies) {
@@ -51,7 +55,20 @@ class SyncService {
           totalBytes: bytes,
           detail: '${anomalies.length} anomalies · $photos photos',
           sourceSnapshotJson: SyncSourceSnapshot(
-            sources: {'anomalies': anomalies.map((row) => row.id).toList()},
+            sources: {
+              'anomalies': anomalyIds,
+              'anomalyPhotos': photoLinks.map((link) => link.photoId).toList(),
+            },
+            links: {
+              'anomalyPhotos': photoLinks
+                  .map(
+                    (link) => SyncSourceLink(
+                      sourceId: link.anomalyId,
+                      relatedId: link.photoId,
+                    ),
+                  )
+                  .toList(),
+            },
           ).encode(),
         );
       }
@@ -117,6 +134,9 @@ class SyncService {
       _db.workProofs,
     )..where((row) => row.status.equals('ready'))).get();
     for (final proof in proofs) {
+      final proofPhotos = await (_db.select(
+        _db.proofPhotos,
+      )..where((link) => link.workProofId.equals(proof.id))).get();
       var bytes = 2000;
       final path = proof.afterPhotoPath;
       if (path != null && await File(path).exists()) {
@@ -129,7 +149,9 @@ class SyncService {
         totalBytes: bytes,
         detail: proof.title,
         sourceSnapshotJson: SyncSourceSnapshot(
-          sources: const {},
+          sources: {
+            'proofPhotos': proofPhotos.map((link) => link.photoId).toList(),
+          },
           ownerId: proof.id,
         ).encode(),
       );
@@ -176,6 +198,7 @@ class SyncService {
       }
     }
 
+    await _collect();
     final remaining = await (_db.select(
       _db.syncItems,
     )..where((item) => item.status.isNotValue('sent'))).get();
@@ -385,6 +408,33 @@ class SyncService {
                     row.synced.equals(false),
               ))
               .write(const SpeedMeasuresCompanion(synced: Value(true)));
+        }
+        final speedPointIds =
+            sourceSnapshot?.sources['speedPoints'] ?? const <int>[];
+        if (missionLocalId != null) {
+          for (final speedPointId in speedPointIds) {
+            final measures = await (_db.select(
+              _db.speedMeasures,
+            )..where((row) => row.speedPointId.equals(speedPointId))).get();
+            final fullySynced =
+                measures.isNotEmpty &&
+                measures.every(
+                  (measure) =>
+                      measure.missionId == missionLocalId &&
+                      measure.attached &&
+                      measure.synced,
+                );
+            await (_db.update(_db.speedPoints)..where(
+                  (point) =>
+                      point.id.equals(speedPointId) &
+                      point.missionId.equals(missionLocalId),
+                ))
+                .write(
+                  SpeedPointsCompanion(
+                    syncStatus: Value(fullySynced ? 'sent' : 'pending'),
+                  ),
+                );
+          }
         }
         break;
       case 'track':

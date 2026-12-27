@@ -240,22 +240,100 @@ void main() {
     },
   );
 
-  test('adds the local source snapshot to an existing v2 queue', () async {
-    final databaseFile = File(p.join(tempDirectory.path, 'v2.sqlite'));
-    _createV2SyncItemsFixture(databaseFile);
+  test(
+    'migrates populated v1 through v2 to v3 without losing linked data',
+    () async {
+      final databaseFile = File(p.join(tempDirectory.path, 'v1-to-v2.sqlite'));
+      final anomalyPhotoPath = p.join(tempDirectory.path, 'anomaly.jpg');
+      final proofPhotoPath = p.join(tempDirectory.path, 'proof.jpg');
+      final videoPath = p.join(tempDirectory.path, 'legacy.mp4');
+      _createV1Fixture(
+        databaseFile,
+        firstAnomalyPhotos: jsonEncode([anomalyPhotoPath]),
+        secondAnomalyPhotos: '[]',
+        proofPhotoPath: proofPhotoPath,
+        videoPath: videoPath,
+      );
 
-    final db = _openV3(databaseFile);
-    await db.customSelect('SELECT 1').getSingle();
+      final v2 = _openV2(databaseFile);
+      await v2.customSelect('SELECT 1').getSingle();
 
-    expect(db.schemaVersion, 3);
-    final item = await db.select(db.syncItems).getSingle();
-    expect(item.id, 9);
-    expect(item.missionId, 'historical-proof-id');
-    expect(item.kind, 'proof');
-    expect(item.detail, 'Legacy proof');
-    expect(item.sourceSnapshotJson, isNull);
-    await db.close();
-  });
+      expect(v2.schemaVersion, 2);
+      final syncColumns = await v2
+          .customSelect('PRAGMA table_info(sync_items)')
+          .get();
+      expect(
+        syncColumns.any(
+          (column) => column.read<String>('name') == 'source_snapshot_json',
+        ),
+        isFalse,
+      );
+      final syncItems = await v2
+          .customSelect(
+            'SELECT id, mission_id, mission_local_id, work_proof_local_id '
+            'FROM sync_items ORDER BY id',
+          )
+          .get();
+      expect(
+        syncItems
+            .map(
+              (row) => (
+                row.read<int>('id'),
+                row.read<String?>('mission_local_id'),
+                row.read<String?>('work_proof_local_id'),
+              ),
+            )
+            .toSet(),
+        containsAll({
+          (81, 'm-rn1', null),
+          (82, null, 'w-demo-proof'),
+          (84, null, null),
+        }),
+      );
+      expect(
+        (await v2.select(v2.photos).get())
+            .map((photo) => photo.localPath)
+            .toSet(),
+        {anomalyPhotoPath, proofPhotoPath},
+      );
+      expect(await v2.select(v2.anomalyPhotos).get(), hasLength(1));
+      expect(await v2.select(v2.proofPhotos).get(), hasLength(1));
+      await v2.close();
+
+      final db = _openV3(databaseFile);
+      await db.customSelect('SELECT 1').getSingle();
+
+      expect(db.schemaVersion, 3);
+      final upgradedItems = await db.select(db.syncItems).get();
+      expect(upgradedItems, hasLength(7));
+      expect(
+        upgradedItems.every((item) => item.sourceSnapshotJson == null),
+        isTrue,
+      );
+      expect(
+        upgradedItems.singleWhere((item) => item.id == 81).missionLocalId,
+        'm-rn1',
+      );
+      expect(
+        upgradedItems.singleWhere((item) => item.id == 82).workProofLocalId,
+        'w-demo-proof',
+      );
+      expect(
+        upgradedItems.singleWhere((item) => item.id == 83).filePath,
+        videoPath,
+      );
+      expect(
+        (await db.select(db.photos).get())
+            .map((photo) => photo.localPath)
+            .toSet(),
+        {anomalyPhotoPath, proofPhotoPath},
+      );
+      expect(await db.select(db.anomalyPhotos).get(), hasLength(1));
+      expect(await db.select(db.proofPhotos).get(), hasLength(1));
+      expect(await db.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+      await db.close();
+    },
+  );
 
   test(
     'rolls back an invalid migration and succeeds when the fixture is repaired',
@@ -967,6 +1045,13 @@ void main() {
   );
 }
 
+AppDatabase _openV2(File file) => _V2AppDatabase(
+  NativeDatabase(
+    file,
+    setup: (database) => database.execute('PRAGMA foreign_keys = ON'),
+  ),
+);
+
 AppDatabase _openV3(File file) => AppDatabase.forTesting(
   NativeDatabase(
     file,
@@ -974,36 +1059,11 @@ AppDatabase _openV3(File file) => AppDatabase.forTesting(
   ),
 );
 
-void _createV2SyncItemsFixture(File file) {
-  final database = sqlite3.sqlite3.open(file.path);
-  try {
-    database.execute('''
-      CREATE TABLE sync_items (
-        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        mission_id TEXT NOT NULL,
-        mission_local_id TEXT,
-        survey_local_id INTEGER,
-        work_proof_local_id TEXT,
-        kind TEXT NOT NULL,
-        detail TEXT NOT NULL DEFAULT '',
-        file_path TEXT,
-        total_bytes INTEGER NOT NULL,
-        sent_bytes INTEGER NOT NULL DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'pending',
-        attempt_count INTEGER NOT NULL DEFAULT 0,
-        last_error TEXT,
-        last_attempt_at INTEGER,
-        next_attempt_at INTEGER
-      )
-    ''');
-    database.execute(
-      'INSERT INTO sync_items (id, mission_id, kind, detail, total_bytes) VALUES (?, ?, ?, ?, ?)',
-      [9, 'historical-proof-id', 'proof', 'Legacy proof', 2048],
-    );
-    database.execute('PRAGMA user_version = 2');
-  } finally {
-    database.close();
-  }
+class _V2AppDatabase extends AppDatabase {
+  _V2AppDatabase(super.executor) : super.forTesting();
+
+  @override
+  int get schemaVersion => 2;
 }
 
 void _createV1Fixture(
