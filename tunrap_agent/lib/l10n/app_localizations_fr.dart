@@ -358,6 +358,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Les éléments non envoyés restent dans le téléphone : rien n\'est perdu. Réessayez dès que le réseau revient.';
 
   @override
+  String get syncFailed =>
+      'La synchronisation locale a échoué. Les éléments non envoyés restent dans la file.';
+
+  @override
   String get queueTitle => 'FILE D\'ENVOI';
 
   @override

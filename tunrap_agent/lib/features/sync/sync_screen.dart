@@ -1,9 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/db/app_database.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -26,9 +28,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
   void initState() {
     super.initState();
     // Rafraîchit la file d'envoi régulièrement (nouvelles anomalies, vidéos...).
-    Future.microtask(() => ref.read(syncServiceProvider).collect());
+    Future.microtask(_collectSafely);
     _timer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!_running) ref.read(syncServiceProvider).collect();
+      if (!_running) unawaited(_collectSafely());
     });
   }
 
@@ -38,34 +40,72 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
     super.dispose();
   }
 
+  Future<void> _collectSafely() async {
+    if (!mounted) return;
+    try {
+      await ref.read(syncServiceProvider).collect();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'sync screen',
+          context: ErrorDescription('while collecting local sync items'),
+        ),
+      );
+    }
+  }
+
   Future<void> _run() async {
     setState(() => _running = true);
-    final ok = await ref.read(syncServiceProvider).run();
-    if (ok) {
-      await const FlutterSecureStorage()
-          .write(key: kLastSyncKey, value: DateTime.now().toIso8601String());
-      ref.invalidate(lastSyncProvider);
+    final t = AppLocalizations.of(context)!;
+    try {
+      final ok = await ref.read(syncServiceProvider).run();
+      if (ok) {
+        await const FlutterSecureStorage().write(
+          key: kLastSyncKey,
+          value: DateTime.now().toIso8601String(),
+        );
+        ref.invalidate(lastSyncProvider);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.syncFailed)));
+      }
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'sync screen',
+          context: ErrorDescription('while running local synchronization'),
+        ),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(t.syncFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _running = false);
     }
-    if (mounted) setState(() => _running = false);
   }
 
   String _kindLabel(AppLocalizations t, String kind) => switch (kind) {
-        'video' => t.kindVideo,
-        'anomalies' => t.kindAnomalies,
-        'radar' => t.kindRadar,
-        'track' => t.kindTrack,
-        'proof' => t.kindProof,
-        _ => kind,
-      };
+    'video' => t.kindVideo,
+    'anomalies' => t.kindAnomalies,
+    'radar' => t.kindRadar,
+    'track' => t.kindTrack,
+    'proof' => t.kindProof,
+    _ => kind,
+  };
 
   IconData _kindIcon(String kind) => switch (kind) {
-        'video' => Icons.videocam_outlined,
-        'anomalies' => Icons.report_gmailerrorred_outlined,
-        'radar' => Icons.speed,
-        'track' => Icons.route_outlined,
-        'proof' => Icons.fact_check_outlined,
-        _ => Icons.upload_file,
-      };
+    'video' => Icons.videocam_outlined,
+    'anomalies' => Icons.report_gmailerrorred_outlined,
+    'radar' => Icons.speed,
+    'track' => Icons.route_outlined,
+    'proof' => Icons.fact_check_outlined,
+    _ => Icons.upload_file,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +116,9 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
 
     final total = items.fold<int>(0, (s, i) => s + i.totalBytes);
     final sent = items.fold<int>(
-        0, (s, i) => s + (i.status == 'sent' ? i.totalBytes : i.sentBytes));
+      0,
+      (s, i) => s + (i.status == 'sent' ? i.totalBytes : i.sentBytes),
+    );
     final pct = total == 0 ? 1.0 : sent / total;
     final anyFailed = items.any((i) => i.status == 'failed');
     final pendingItems = items.where((i) => i.status != 'sent').length;
@@ -86,10 +128,14 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(t.syncTitle,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
-          Text(t.syncSubtitle,
-              style: const TextStyle(color: Colors.black54, fontSize: 13)),
+          Text(
+            t.syncTitle,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            t.syncSubtitle,
+            style: const TextStyle(color: Colors.black54, fontSize: 13),
+          ),
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -115,12 +161,20 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('${(pct * 100).round()}%',
-                                style: const TextStyle(
-                                    fontSize: 20, fontWeight: FontWeight.w700)),
-                            Text(t.pendingWord,
-                                style: const TextStyle(
-                                    fontSize: 10, color: Colors.black54)),
+                            Text(
+                              '${(pct * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              t.pendingWord,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Colors.black54,
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -133,26 +187,34 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: (online ? Colors.green : Colors.orange)
                                 .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
-                              online ? t.onlineBadge : t.offlineBadge,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color: online ? Colors.green : Colors.orange)),
+                            online ? t.onlineBadge : t.offlineBadge,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: online ? Colors.green : Colors.orange,
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 8),
-                        Text('${fmtBytes(total - sent)} ${t.toSendLabel}',
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                          '${fmtBytes(total - sent)} ${t.toSendLabel}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         if (last != null)
                           Text(
                             '${t.lastSyncLabel} : ${DateFormat.Hm().format(last)}',
                             style: const TextStyle(
-                                fontSize: 12, color: Colors.black54),
+                              fontSize: 12,
+                              color: Colors.black54,
+                            ),
                           ),
                       ],
                     ),
@@ -178,11 +240,17 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${t.connLost} · ${(pct * 100).round()}%',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, color: Colors.red)),
-                        Text(t.connLostMsg,
-                            style: const TextStyle(fontSize: 12)),
+                        Text(
+                          '${t.connLost} · ${(pct * 100).round()}%',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.red,
+                          ),
+                        ),
+                        Text(
+                          t.connLostMsg,
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ],
                     ),
                   ),
@@ -190,11 +258,14 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
               ),
             ),
           const SizedBox(height: 16),
-          Text(t.queueTitle,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black54)),
+          Text(
+            t.queueTitle,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.black54,
+            ),
+          ),
           const SizedBox(height: 6),
           if (items.isEmpty)
             Padding(
@@ -209,18 +280,28 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 title: Text(_kindLabel(t, i.kind)),
                 subtitle: i.detail.isEmpty
                     ? null
-                    : Text(i.detail,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    : Text(
+                        i.detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                 trailing: i.status == 'sent'
-                    ? Text(t.sentLabel,
-                        style: const TextStyle(color: Colors.green, fontSize: 12))
+                    ? Text(
+                        t.sentLabel,
+                        style: const TextStyle(
+                          color: Colors.green,
+                          fontSize: 12,
+                        ),
+                      )
                     : Text(
                         '${fmtBytes(i.totalBytes)}${i.sentBytes > 0 ? ' · ${(i.sentBytes * 100 ~/ i.totalBytes)}%' : ''}',
                         style: TextStyle(
-                            fontSize: 12,
-                            color: i.status == 'failed'
-                                ? Colors.red
-                                : Colors.black54)),
+                          fontSize: 12,
+                          color: i.status == 'failed'
+                              ? Colors.red
+                              : Colors.black54,
+                        ),
+                      ),
               ),
             ),
           const SizedBox(height: 8),
@@ -230,7 +311,8 @@ class _SyncScreenState extends ConsumerState<SyncScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Icon(Icons.sync),
             label: Text(anyFailed ? t.retryBtn : t.syncBtn),
           ),

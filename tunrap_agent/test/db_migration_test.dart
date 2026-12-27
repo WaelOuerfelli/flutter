@@ -22,7 +22,7 @@ void main() {
   });
 
   test(
-    'migrates a populated v1 file and keeps v2 data after reopening',
+    'migrates a populated v1 file to v3 without losing queue data',
     () async {
       final databaseFile = File(p.join(tempDirectory.path, 'fixture.sqlite'));
       final existingPhoto = p.join(tempDirectory.path, 'existing.jpg');
@@ -41,10 +41,10 @@ void main() {
         videoPath: videoPath,
       );
 
-      final db = _openV2(databaseFile);
+      final db = _openV3(databaseFile);
       await db.customSelect('SELECT 1').getSingle();
 
-      expect(db.schemaVersion, 2);
+      expect(db.schemaVersion, 3);
       expect(
         (await db.customSelect('PRAGMA foreign_keys').getSingle()).read<int>(
           'foreign_keys',
@@ -99,6 +99,10 @@ void main() {
         (86, 'm-rn1'),
         (87, 'm-rn1'),
       });
+      expect(
+        syncItems.every((item) => item.sourceSnapshotJson == null),
+        isTrue,
+      );
       expect(
         syncItems.singleWhere((item) => item.id == 81).missionLocalId,
         'm-rn1',
@@ -188,7 +192,7 @@ void main() {
 
       await db.close();
 
-      final reopened = _openV2(databaseFile);
+      final reopened = _openV3(databaseFile);
       await reopened.customSelect('SELECT 1').getSingle();
       expect(
         (await reopened.select(reopened.anomalies).get())
@@ -236,6 +240,23 @@ void main() {
     },
   );
 
+  test('adds the local source snapshot to an existing v2 queue', () async {
+    final databaseFile = File(p.join(tempDirectory.path, 'v2.sqlite'));
+    _createV2SyncItemsFixture(databaseFile);
+
+    final db = _openV3(databaseFile);
+    await db.customSelect('SELECT 1').getSingle();
+
+    expect(db.schemaVersion, 3);
+    final item = await db.select(db.syncItems).getSingle();
+    expect(item.id, 9);
+    expect(item.missionId, 'historical-proof-id');
+    expect(item.kind, 'proof');
+    expect(item.detail, 'Legacy proof');
+    expect(item.sourceSnapshotJson, isNull);
+    await db.close();
+  });
+
   test(
     'rolls back an invalid migration and succeeds when the fixture is repaired',
     () async {
@@ -248,7 +269,7 @@ void main() {
         videoPath: null,
       );
 
-      final failed = _openV2(databaseFile);
+      final failed = _openV3(databaseFile);
       await expectLater(
         failed.customSelect('SELECT 1').getSingle(),
         throwsA(isA<FormatException>()),
@@ -286,7 +307,7 @@ void main() {
       );
       await retried.customSelect('SELECT 1').getSingle();
       expect(rollbackObserved, isTrue);
-      expect(retried.schemaVersion, 2);
+      expect(retried.schemaVersion, 3);
       expect(await retried.select(retried.anomalies).get(), hasLength(2));
       expect(
         (await retried.customSelect('PRAGMA foreign_key_check').get()),
@@ -946,12 +967,44 @@ void main() {
   );
 }
 
-AppDatabase _openV2(File file) => AppDatabase.forTesting(
+AppDatabase _openV3(File file) => AppDatabase.forTesting(
   NativeDatabase(
     file,
     setup: (database) => database.execute('PRAGMA foreign_keys = ON'),
   ),
 );
+
+void _createV2SyncItemsFixture(File file) {
+  final database = sqlite3.sqlite3.open(file.path);
+  try {
+    database.execute('''
+      CREATE TABLE sync_items (
+        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        mission_id TEXT NOT NULL,
+        mission_local_id TEXT,
+        survey_local_id INTEGER,
+        work_proof_local_id TEXT,
+        kind TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        file_path TEXT,
+        total_bytes INTEGER NOT NULL,
+        sent_bytes INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        last_attempt_at INTEGER,
+        next_attempt_at INTEGER
+      )
+    ''');
+    database.execute(
+      'INSERT INTO sync_items (id, mission_id, kind, detail, total_bytes) VALUES (?, ?, ?, ?, ?)',
+      [9, 'historical-proof-id', 'proof', 'Legacy proof', 2048],
+    );
+    database.execute('PRAGMA user_version = 2');
+  } finally {
+    database.close();
+  }
+}
 
 void _createV1Fixture(
   File file, {

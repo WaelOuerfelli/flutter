@@ -6434,6 +6434,17 @@ class $SyncItemsTable extends SyncItems
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sourceSnapshotJsonMeta =
+      const VerificationMeta('sourceSnapshotJson');
+  @override
+  late final GeneratedColumn<String> sourceSnapshotJson =
+      GeneratedColumn<String>(
+        'source_snapshot_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _totalBytesMeta = const VerificationMeta(
     'totalBytes',
   );
@@ -6524,6 +6535,7 @@ class $SyncItemsTable extends SyncItems
     kind,
     detail,
     filePath,
+    sourceSnapshotJson,
     totalBytes,
     sentBytes,
     status,
@@ -6600,6 +6612,15 @@ class $SyncItemsTable extends SyncItems
       context.handle(
         _filePathMeta,
         filePath.isAcceptableOrUnknown(data['file_path']!, _filePathMeta),
+      );
+    }
+    if (data.containsKey('source_snapshot_json')) {
+      context.handle(
+        _sourceSnapshotJsonMeta,
+        sourceSnapshotJson.isAcceptableOrUnknown(
+          data['source_snapshot_json']!,
+          _sourceSnapshotJsonMeta,
+        ),
       );
     }
     if (data.containsKey('total_bytes')) {
@@ -6696,6 +6717,10 @@ class $SyncItemsTable extends SyncItems
         DriftSqlType.string,
         data['${effectivePrefix}file_path'],
       ),
+      sourceSnapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_snapshot_json'],
+      ),
       totalBytes: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}total_bytes'],
@@ -6742,6 +6767,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
   final String kind;
   final String detail;
   final String? filePath;
+  final String? sourceSnapshotJson;
   final int totalBytes;
   final int sentBytes;
   final String status;
@@ -6758,6 +6784,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
     required this.kind,
     required this.detail,
     this.filePath,
+    this.sourceSnapshotJson,
     required this.totalBytes,
     required this.sentBytes,
     required this.status,
@@ -6784,6 +6811,9 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
     map['detail'] = Variable<String>(detail);
     if (!nullToAbsent || filePath != null) {
       map['file_path'] = Variable<String>(filePath);
+    }
+    if (!nullToAbsent || sourceSnapshotJson != null) {
+      map['source_snapshot_json'] = Variable<String>(sourceSnapshotJson);
     }
     map['total_bytes'] = Variable<int>(totalBytes);
     map['sent_bytes'] = Variable<int>(sentBytes);
@@ -6819,6 +6849,9 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
       filePath: filePath == null && nullToAbsent
           ? const Value.absent()
           : Value(filePath),
+      sourceSnapshotJson: sourceSnapshotJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceSnapshotJson),
       totalBytes: Value(totalBytes),
       sentBytes: Value(sentBytes),
       status: Value(status),
@@ -6849,6 +6882,9 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
       kind: serializer.fromJson<String>(json['kind']),
       detail: serializer.fromJson<String>(json['detail']),
       filePath: serializer.fromJson<String?>(json['filePath']),
+      sourceSnapshotJson: serializer.fromJson<String?>(
+        json['sourceSnapshotJson'],
+      ),
       totalBytes: serializer.fromJson<int>(json['totalBytes']),
       sentBytes: serializer.fromJson<int>(json['sentBytes']),
       status: serializer.fromJson<String>(json['status']),
@@ -6870,6 +6906,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
       'kind': serializer.toJson<String>(kind),
       'detail': serializer.toJson<String>(detail),
       'filePath': serializer.toJson<String?>(filePath),
+      'sourceSnapshotJson': serializer.toJson<String?>(sourceSnapshotJson),
       'totalBytes': serializer.toJson<int>(totalBytes),
       'sentBytes': serializer.toJson<int>(sentBytes),
       'status': serializer.toJson<String>(status),
@@ -6889,6 +6926,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
     String? kind,
     String? detail,
     Value<String?> filePath = const Value.absent(),
+    Value<String?> sourceSnapshotJson = const Value.absent(),
     int? totalBytes,
     int? sentBytes,
     String? status,
@@ -6911,6 +6949,9 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
     kind: kind ?? this.kind,
     detail: detail ?? this.detail,
     filePath: filePath.present ? filePath.value : this.filePath,
+    sourceSnapshotJson: sourceSnapshotJson.present
+        ? sourceSnapshotJson.value
+        : this.sourceSnapshotJson,
     totalBytes: totalBytes ?? this.totalBytes,
     sentBytes: sentBytes ?? this.sentBytes,
     status: status ?? this.status,
@@ -6939,6 +6980,9 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
       kind: data.kind.present ? data.kind.value : this.kind,
       detail: data.detail.present ? data.detail.value : this.detail,
       filePath: data.filePath.present ? data.filePath.value : this.filePath,
+      sourceSnapshotJson: data.sourceSnapshotJson.present
+          ? data.sourceSnapshotJson.value
+          : this.sourceSnapshotJson,
       totalBytes: data.totalBytes.present
           ? data.totalBytes.value
           : this.totalBytes,
@@ -6968,6 +7012,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
           ..write('kind: $kind, ')
           ..write('detail: $detail, ')
           ..write('filePath: $filePath, ')
+          ..write('sourceSnapshotJson: $sourceSnapshotJson, ')
           ..write('totalBytes: $totalBytes, ')
           ..write('sentBytes: $sentBytes, ')
           ..write('status: $status, ')
@@ -6989,6 +7034,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
     kind,
     detail,
     filePath,
+    sourceSnapshotJson,
     totalBytes,
     sentBytes,
     status,
@@ -7009,6 +7055,7 @@ class SyncItem extends DataClass implements Insertable<SyncItem> {
           other.kind == this.kind &&
           other.detail == this.detail &&
           other.filePath == this.filePath &&
+          other.sourceSnapshotJson == this.sourceSnapshotJson &&
           other.totalBytes == this.totalBytes &&
           other.sentBytes == this.sentBytes &&
           other.status == this.status &&
@@ -7027,6 +7074,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
   final Value<String> kind;
   final Value<String> detail;
   final Value<String?> filePath;
+  final Value<String?> sourceSnapshotJson;
   final Value<int> totalBytes;
   final Value<int> sentBytes;
   final Value<String> status;
@@ -7043,6 +7091,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
     this.kind = const Value.absent(),
     this.detail = const Value.absent(),
     this.filePath = const Value.absent(),
+    this.sourceSnapshotJson = const Value.absent(),
     this.totalBytes = const Value.absent(),
     this.sentBytes = const Value.absent(),
     this.status = const Value.absent(),
@@ -7060,6 +7109,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
     required String kind,
     this.detail = const Value.absent(),
     this.filePath = const Value.absent(),
+    this.sourceSnapshotJson = const Value.absent(),
     required int totalBytes,
     this.sentBytes = const Value.absent(),
     this.status = const Value.absent(),
@@ -7079,6 +7129,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
     Expression<String>? kind,
     Expression<String>? detail,
     Expression<String>? filePath,
+    Expression<String>? sourceSnapshotJson,
     Expression<int>? totalBytes,
     Expression<int>? sentBytes,
     Expression<String>? status,
@@ -7096,6 +7147,8 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
       if (kind != null) 'kind': kind,
       if (detail != null) 'detail': detail,
       if (filePath != null) 'file_path': filePath,
+      if (sourceSnapshotJson != null)
+        'source_snapshot_json': sourceSnapshotJson,
       if (totalBytes != null) 'total_bytes': totalBytes,
       if (sentBytes != null) 'sent_bytes': sentBytes,
       if (status != null) 'status': status,
@@ -7115,6 +7168,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
     Value<String>? kind,
     Value<String>? detail,
     Value<String?>? filePath,
+    Value<String?>? sourceSnapshotJson,
     Value<int>? totalBytes,
     Value<int>? sentBytes,
     Value<String>? status,
@@ -7132,6 +7186,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
       kind: kind ?? this.kind,
       detail: detail ?? this.detail,
       filePath: filePath ?? this.filePath,
+      sourceSnapshotJson: sourceSnapshotJson ?? this.sourceSnapshotJson,
       totalBytes: totalBytes ?? this.totalBytes,
       sentBytes: sentBytes ?? this.sentBytes,
       status: status ?? this.status,
@@ -7169,6 +7224,9 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
     if (filePath.present) {
       map['file_path'] = Variable<String>(filePath.value);
     }
+    if (sourceSnapshotJson.present) {
+      map['source_snapshot_json'] = Variable<String>(sourceSnapshotJson.value);
+    }
     if (totalBytes.present) {
       map['total_bytes'] = Variable<int>(totalBytes.value);
     }
@@ -7204,6 +7262,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItem> {
           ..write('kind: $kind, ')
           ..write('detail: $detail, ')
           ..write('filePath: $filePath, ')
+          ..write('sourceSnapshotJson: $sourceSnapshotJson, ')
           ..write('totalBytes: $totalBytes, ')
           ..write('sentBytes: $sentBytes, ')
           ..write('status: $status, ')
@@ -13978,6 +14037,7 @@ typedef $$SyncItemsTableCreateCompanionBuilder = SyncItemsCompanion Function({
   required String kind,
   Value<String> detail,
   Value<String?> filePath,
+  Value<String?> sourceSnapshotJson,
   required int totalBytes,
   Value<int> sentBytes,
   Value<String> status,
@@ -13995,6 +14055,7 @@ typedef $$SyncItemsTableUpdateCompanionBuilder = SyncItemsCompanion Function({
   Value<String> kind,
   Value<String> detail,
   Value<String?> filePath,
+  Value<String?> sourceSnapshotJson,
   Value<int> totalBytes,
   Value<int> sentBytes,
   Value<String> status,
@@ -14138,6 +14199,11 @@ class $$SyncItemsTableFilterComposer
 
   ColumnFilters<String> get filePath => $composableBuilder(
     column: $table.filePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceSnapshotJson => $composableBuilder(
+    column: $table.sourceSnapshotJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14330,6 +14396,11 @@ class $$SyncItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get sourceSnapshotJson => $composableBuilder(
+    column: $table.sourceSnapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get totalBytes => $composableBuilder(
     column: $table.totalBytes,
     builder: (column) => ColumnOrderings(column),
@@ -14458,6 +14529,11 @@ class $$SyncItemsTableAnnotationComposer
 
   GeneratedColumn<String> get filePath =>
       $composableBuilder(column: $table.filePath, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceSnapshotJson => $composableBuilder(
+    column: $table.sourceSnapshotJson,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get totalBytes => $composableBuilder(
     column: $table.totalBytes,
@@ -14652,6 +14728,7 @@ class $$SyncItemsTableTableManager
                 Value<String> kind = const Value.absent(),
                 Value<String> detail = const Value.absent(),
                 Value<String?> filePath = const Value.absent(),
+                Value<String?> sourceSnapshotJson = const Value.absent(),
                 Value<int> totalBytes = const Value.absent(),
                 Value<int> sentBytes = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -14668,6 +14745,7 @@ class $$SyncItemsTableTableManager
                 kind: kind,
                 detail: detail,
                 filePath: filePath,
+                sourceSnapshotJson: sourceSnapshotJson,
                 totalBytes: totalBytes,
                 sentBytes: sentBytes,
                 status: status,
@@ -14686,6 +14764,7 @@ class $$SyncItemsTableTableManager
                 required String kind,
                 Value<String> detail = const Value.absent(),
                 Value<String?> filePath = const Value.absent(),
+                Value<String?> sourceSnapshotJson = const Value.absent(),
                 required int totalBytes,
                 Value<int> sentBytes = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -14702,6 +14781,7 @@ class $$SyncItemsTableTableManager
                 kind: kind,
                 detail: detail,
                 filePath: filePath,
+                sourceSnapshotJson: sourceSnapshotJson,
                 totalBytes: totalBytes,
                 sentBytes: sentBytes,
                 status: status,

@@ -351,6 +351,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'العناصر غير المرسلة تبقى في الهاتف ولا شيء يضيع. أعد المحاولة عند عودة الشبكة.';
 
   @override
+  String get syncFailed =>
+      'تعذرت المزامنة المحلية. تبقى العناصر غير المرسلة في قائمة الانتظار.';
+
+  @override
   String get queueTitle => 'قائمة الإرسال';
 
   @override

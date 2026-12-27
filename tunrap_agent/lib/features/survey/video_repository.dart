@@ -1,34 +1,64 @@
+import 'dart:convert';
 import 'dart:io';
+
 import 'package:camera/camera.dart' show XFile;
-import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
 import '../../core/db/app_database.dart';
 import '../../core/db/providers.dart';
+import '../../core/utils/files.dart';
+import '../sync/sync_queue_repository.dart';
 
 class VideoRepository {
   VideoRepository(this._db);
+
   final AppDatabase _db;
 
-  /// Copie la vidéo dans le stockage de l'app et l'ajoute à la file d'envoi.
+  /// Copies and queues a recording before removing its temporary source.
   Future<void> saveRecording(String missionId, XFile file) async {
-    final docs = await getApplicationDocumentsDirectory();
-    final dest = p.join(docs.path, 'videos',
-        '${missionId}_${DateTime.now().millisecondsSinceEpoch}.mp4');
-    await Directory(p.dirname(dest)).create(recursive: true);
-    await File(file.path).copy(dest);
-    await File(file.path).delete();
-    final size = await File(dest).length();
-    await _db.into(_db.syncItems).insert(SyncItemsCompanion.insert(
-          missionId: missionId,
-          kind: 'video',
-          totalBytes: size,
-          detail: Value(p.basename(dest)),
-          filePath: Value(dest),
-        ));
+    final source = File(file.path);
+
+    String? copiedPath;
+    try {
+      copiedPath = await copyToAppDir(file.path, 'videos');
+      final size = await File(copiedPath).length();
+      await SyncQueueRepository(_db).enqueueVideo(
+        missionId: missionId,
+        missionLocalId: missionId,
+        totalBytes: size,
+        detail: p.basename(copiedPath),
+        filePath: copiedPath,
+        sourceSnapshotJson: jsonEncode(const {
+          'version': 1,
+          'sources': <String, List<int>>{},
+        }),
+      );
+    } catch (error, stackTrace) {
+      if (copiedPath != null) {
+        await removeUncommittedPhotoFiles([copiedPath]);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+
+    try {
+      if (await source.exists()) await source.delete();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'video repository',
+          context: ErrorDescription(
+            'while removing the source after the video was safely queued',
+          ),
+        ),
+      );
+    }
   }
 }
 
-final videoRepositoryProvider =
-    Provider<VideoRepository>((ref) => VideoRepository(ref.watch(databaseProvider)));
+final videoRepositoryProvider = Provider<VideoRepository>(
+  (ref) => VideoRepository(ref.watch(databaseProvider)),
+);

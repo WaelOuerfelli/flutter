@@ -36,13 +36,13 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
-      if (from == 1 && to == 2) {
+      if (from == 1 && (to == 2 || to == 3)) {
         await _enableForeignKeys(m.database);
         await m.database.transaction(() async {
           await m.createTable(surveys);
@@ -78,12 +78,19 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(syncItems, syncItems.lastError);
           await m.addColumn(syncItems, syncItems.lastAttemptAt);
           await m.addColumn(syncItems, syncItems.nextAttemptAt);
+          if (to == 3) {
+            await m.addColumn(syncItems, syncItems.sourceSnapshotJson);
+          }
 
           await m.createAll();
           await _backfillClientIds();
           await _backfillSyncItemOwners();
           await _backfillLegacyPhotos();
           await _verifyForeignKeys(m.database);
+        });
+      } else if (from == 2 && to == 3) {
+        await m.database.transaction(() async {
+          await m.addColumn(syncItems, syncItems.sourceSnapshotJson);
         });
       } else {
         throw StateError('Unsupported database migration: $from -> $to');

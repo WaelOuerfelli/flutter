@@ -1,160 +1,505 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
+
 import '../../core/db/app_database.dart';
+import 'sync_queue_repository.dart';
 import 'sync_transport.dart';
 
 class SyncService {
   SyncService(this._db, this._transport);
+
   final AppDatabase _db;
   final SyncTransport _transport;
+  static final _mutexes = Expando<_SyncMutex>('sync service mutex');
 
-  /// Met à jour la file d'envoi avec ce qui n'est pas encore synchronisé.
-  Future<void> collect() async {
+  _SyncMutex get _mutex => _mutexes[_db] ??= _SyncMutex();
+
+  Future<void> collect() => _mutex.protect(_collect);
+
+  Future<void> _collect() async {
+    final queue = SyncQueueRepository(_db);
     final missions = await _db.select(_db.missions).get();
-    for (final m in missions) {
-      // Anomalies + photos
-      final anos = await (_db.select(_db.anomalies)
-            ..where((a) => a.missionId.equals(m.id) & a.synced.equals(false)))
-          .get();
-      if (anos.isNotEmpty) {
-        var bytes = anos.length * 400; // estimation du JSON
+    for (final mission in missions) {
+      final anomalies =
+          await (_db.select(_db.anomalies)..where(
+                (row) =>
+                    row.missionId.equals(mission.id) & row.synced.equals(false),
+              ))
+              .get();
+      if (anomalies.isNotEmpty) {
+        var bytes = anomalies.length * 400;
         var photos = 0;
-        for (final a in anos) {
-          for (final path in (jsonDecode(a.photosJson) as List).cast<String>()) {
-            final f = File(path);
-            if (await f.exists()) {
-              bytes += await f.length();
+        for (final anomaly in anomalies) {
+          for (final path
+              in (jsonDecode(anomaly.photosJson) as List).cast<String>()) {
+            final file = File(path);
+            if (await file.exists()) {
+              bytes += await file.length();
               photos++;
             }
           }
         }
-        await _upsert(m.id, 'anomalies', bytes, '${anos.length} anomalies · $photos photos');
+        await queue.upsertAggregate(
+          missionId: mission.id,
+          missionLocalId: mission.id,
+          kind: 'anomalies',
+          totalBytes: bytes,
+          detail: '${anomalies.length} anomalies · $photos photos',
+          sourceSnapshotJson: SyncSourceSnapshot(
+            sources: {'anomalies': anomalies.map((row) => row.id).toList()},
+          ).encode(),
+        );
       }
 
-      // Mesures radar rattachées
-      final speeds = await (_db.select(_db.speedMeasures)
-            ..where((s) =>
-                s.missionId.equals(m.id) &
-                s.attached.equals(true) &
-                s.synced.equals(false)))
-          .get();
+      final speeds =
+          await (_db.select(_db.speedMeasures)..where(
+                (row) =>
+                    row.missionId.equals(mission.id) &
+                    row.attached.equals(true) &
+                    row.synced.equals(false),
+              ))
+              .get();
       if (speeds.isNotEmpty) {
-        await _upsert(m.id, 'radar', speeds.length * 48, '${speeds.length} véhicules');
+        await queue.upsertAggregate(
+          missionId: mission.id,
+          missionLocalId: mission.id,
+          kind: 'radar',
+          totalBytes: speeds.length * 48,
+          detail: '${speeds.length} véhicules',
+          sourceSnapshotJson: SyncSourceSnapshot(
+            sources: {
+              'speedMeasures': speeds.map((row) => row.id).toList(),
+              'speedPoints': speeds
+                  .map((row) => row.speedPointId)
+                  .whereType<int>()
+                  .toList(),
+            },
+          ).encode(),
+        );
       }
 
-      // Trace GPS + détections IA (confirmées et rejetées : sert à améliorer le modèle)
-      final gps = await (_db.select(_db.gpsPoints)
-            ..where((g) => g.missionId.equals(m.id) & g.synced.equals(false)))
-          .get();
-      final dets = await (_db.select(_db.detections)
-            ..where((d) => d.missionId.equals(m.id) & d.synced.equals(false)))
-          .get();
-      if (gps.isNotEmpty || dets.isNotEmpty) {
-        await _upsert(m.id, 'track', gps.length * 40 + dets.length * 120,
-            '${gps.length} points · ${dets.length} détections');
+      final gpsPoints =
+          await (_db.select(_db.gpsPoints)..where(
+                (row) =>
+                    row.missionId.equals(mission.id) & row.synced.equals(false),
+              ))
+              .get();
+      final detections =
+          await (_db.select(_db.detections)..where(
+                (row) =>
+                    row.missionId.equals(mission.id) & row.synced.equals(false),
+              ))
+              .get();
+      if (gpsPoints.isNotEmpty || detections.isNotEmpty) {
+        await queue.upsertAggregate(
+          missionId: mission.id,
+          missionLocalId: mission.id,
+          kind: 'track',
+          totalBytes: gpsPoints.length * 40 + detections.length * 120,
+          detail:
+              '${gpsPoints.length} points · ${detections.length} détections',
+          sourceSnapshotJson: SyncSourceSnapshot(
+            sources: {
+              'gpsPoints': gpsPoints.map((row) => row.id).toList(),
+              'detections': detections.map((row) => row.id).toList(),
+            },
+          ).encode(),
+        );
       }
     }
 
-    // Preuves de travaux prêtes à l'envoi (étape 10) : missionId = id de la preuve
-    final proofs = await (_db.select(_db.workProofs)
-          ..where((w) => w.status.equals('ready')))
-        .get();
-    for (final w in proofs) {
+    final proofs = await (_db.select(
+      _db.workProofs,
+    )..where((row) => row.status.equals('ready'))).get();
+    for (final proof in proofs) {
       var bytes = 2000;
-      final path = w.afterPhotoPath;
+      final path = proof.afterPhotoPath;
       if (path != null && await File(path).exists()) {
         bytes += await File(path).length();
       }
-      await _upsert(w.id, 'proof', bytes, w.title);
-    }
-  }
-
-  Future<void> _upsert(String refId, String kind, int bytes, String detail) async {
-    final existing = await (_db.select(_db.syncItems)
-          ..where((s) =>
-              s.missionId.equals(refId) &
-              s.kind.equals(kind) &
-              s.status.isNotValue('sent')))
-        .getSingleOrNull();
-    if (existing == null) {
-      await _db.into(_db.syncItems).insert(SyncItemsCompanion.insert(
-            missionId: refId,
-            kind: kind,
-            totalBytes: bytes,
-            detail: Value(detail),
-          ));
-    } else {
-      // Si le contenu a changé, on repart de zéro pour cet élément.
-      await _patch(
-        existing.id,
-        SyncItemsCompanion(
-          totalBytes: Value(bytes),
-          detail: Value(detail),
-          sentBytes: existing.totalBytes == bytes ? const Value.absent() : const Value(0),
-        ),
+      await queue.upsertAggregate(
+        missionId: proof.id,
+        workProofLocalId: proof.id,
+        kind: 'proof',
+        totalBytes: bytes,
+        detail: proof.title,
+        sourceSnapshotJson: SyncSourceSnapshot(
+          sources: const {},
+          ownerId: proof.id,
+        ).encode(),
       );
     }
   }
 
-  Future<void> _patch(int id, SyncItemsCompanion c) =>
-      (_db.update(_db.syncItems)..where((s) => s.id.equals(id))).write(c);
+  Future<bool> run() => _mutex.protect(() async {
+    await _collect();
+    final snapshot = await _readQueueSnapshot();
+    final plan = _plan(snapshot);
+    var succeeded = true;
+    final completed = snapshot.items
+        .where((item) => item.status == 'sent')
+        .map((item) => item.id)
+        .toSet();
 
-  /// Envoie tous les éléments en attente. true si tout est envoyé, false si coupure.
-  Future<bool> run() async {
-    await collect();
-    final items = await (_db.select(_db.syncItems)
-          ..where((s) => s.status.isNotValue('sent'))
-          ..orderBy([(s) => OrderingTerm.asc(s.id)]))
-        .get();
+    for (final entry in plan.blocked.entries) {
+      await _markBlocked(entry.key, entry.value);
+      succeeded = false;
+    }
 
-    for (final it in items) {
-      await _patch(it.id, const SyncItemsCompanion(status: Value('sending')));
-      try {
-        await _transport.send(
-          it,
-          (sent) => unawaited(_patch(it.id, SyncItemsCompanion(sentBytes: Value(sent)))),
+    for (final item in plan.ordered) {
+      final requiredIds = plan.prerequisites[item.id] ?? const <int>{};
+      final unsatisfied = requiredIds.where((id) => !completed.contains(id));
+      if (unsatisfied.isNotEmpty) {
+        await _markBlocked(
+          item.id,
+          'Prerequisite sync item ${unsatisfied.first} is not sent.',
         );
-        await _patch(
-          it.id,
-          SyncItemsCompanion(status: const Value('sent'), sentBytes: Value(it.totalBytes)),
-        );
-        await _markRowsSynced(it);
-      } on TransportException {
-        // Coupure : on garde sentBytes pour reprendre plus tard.
-        await _patch(it.id, const SyncItemsCompanion(status: Value('failed')));
-        return false;
+        succeeded = false;
+        continue;
+      }
+
+      final nextAttemptAt = item.nextAttemptAt;
+      if (nextAttemptAt != null && nextAttemptAt.isAfter(DateTime.now())) {
+        succeeded = false;
+        continue;
+      }
+
+      if (await _sendOne(item)) {
+        completed.add(item.id);
+      } else {
+        succeeded = false;
       }
     }
-    return true;
+
+    final remaining = await (_db.select(
+      _db.syncItems,
+    )..where((item) => item.status.isNotValue('sent'))).get();
+    return succeeded && remaining.isEmpty;
+  });
+
+  Future<_QueueSnapshot> _readQueueSnapshot() => _db.transaction(() async {
+    return _QueueSnapshot(
+      items: await _db.select(_db.syncItems).get(),
+      dependencies: await _db.select(_db.syncItemDependencies).get(),
+    );
+  });
+
+  _ExecutionPlan _plan(_QueueSnapshot snapshot) {
+    final allById = {for (final item in snapshot.items) item.id: item};
+    final activeItems = snapshot.items
+        .where((item) => item.status != 'sent')
+        .toList(growable: false);
+    final activeIds = activeItems.map((item) => item.id).toSet();
+    final prerequisites = <int, Set<int>>{
+      for (final id in activeIds) id: <int>{},
+    };
+    final blocked = <int, String>{};
+
+    for (final item in activeItems) {
+      final rawSnapshot = item.sourceSnapshotJson;
+      if (rawSnapshot != null) {
+        try {
+          SyncSourceSnapshot.decode(rawSnapshot);
+        } on FormatException catch (error) {
+          blocked[item.id] = error.message;
+        }
+      }
+    }
+
+    for (final dependency in snapshot.dependencies) {
+      final dependent = allById[dependency.syncItemId];
+      if (dependent == null || dependent.status == 'sent') continue;
+      final prerequisite = allById[dependency.dependsOnSyncItemId];
+      if (prerequisite == null) {
+        blocked.putIfAbsent(
+          dependent.id,
+          () => 'A prerequisite sync item is missing.',
+        );
+      } else if (prerequisite.status != 'sent') {
+        prerequisites[dependent.id]!.add(prerequisite.id);
+      }
+    }
+
+    void propagateBlockedDependencies() {
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (final item in activeItems) {
+          if (blocked.containsKey(item.id)) continue;
+          final blockedPrerequisite = prerequisites[item.id]!.firstWhere(
+            blocked.containsKey,
+            orElse: () => -1,
+          );
+          if (blockedPrerequisite != -1) {
+            blocked[item.id] =
+                'Prerequisite sync item $blockedPrerequisite is invalid or blocked.';
+            changed = true;
+          }
+        }
+      }
+    }
+
+    propagateBlockedDependencies();
+    final remaining = activeIds.difference(blocked.keys.toSet());
+    final indegree = <int, int>{
+      for (final id in remaining)
+        id: prerequisites[id]!.where(remaining.contains).length,
+    };
+    final dependents = <int, Set<int>>{};
+    for (final id in remaining) {
+      for (final prerequisiteId in prerequisites[id]!) {
+        if (remaining.contains(prerequisiteId)) {
+          dependents.putIfAbsent(prerequisiteId, () => <int>{}).add(id);
+        }
+      }
+    }
+
+    final ready = SplayTreeSet<int>.from(
+      indegree.entries
+          .where((entry) => entry.value == 0)
+          .map((entry) => entry.key),
+    );
+    final orderedIds = <int>[];
+    while (ready.isNotEmpty) {
+      final id = ready.first;
+      ready.remove(id);
+      orderedIds.add(id);
+      for (final dependentId in dependents[id] ?? const <int>{}) {
+        indegree[dependentId] = indegree[dependentId]! - 1;
+        if (indegree[dependentId] == 0) ready.add(dependentId);
+      }
+    }
+
+    final cyclicOrDependent = remaining.difference(orderedIds.toSet());
+    for (final id in cyclicOrDependent) {
+      blocked[id] = 'Dependency cycle detected or prerequisite is cyclic.';
+    }
+    return _ExecutionPlan(
+      ordered: orderedIds.map((id) => allById[id]!).toList(growable: false),
+      prerequisites: prerequisites,
+      blocked: blocked,
+    );
   }
 
-  Future<void> _markRowsSynced(SyncItem it) async {
-    switch (it.kind) {
-      case 'anomalies':
-        await (_db.update(_db.anomalies)
-              ..where((a) => a.missionId.equals(it.missionId) & a.synced.equals(false)))
-            .write(const AnomaliesCompanion(synced: Value(true)));
-      case 'radar':
-        await (_db.update(_db.speedMeasures)
-              ..where((s) =>
-                  s.missionId.equals(it.missionId) &
-                  s.attached.equals(true) &
-                  s.synced.equals(false)))
-            .write(const SpeedMeasuresCompanion(synced: Value(true)));
-      case 'track':
-        await (_db.update(_db.gpsPoints)
-              ..where((g) => g.missionId.equals(it.missionId) & g.synced.equals(false)))
-            .write(const GpsPointsCompanion(synced: Value(true)));
-        await (_db.update(_db.detections)
-              ..where((d) => d.missionId.equals(it.missionId) & d.synced.equals(false)))
-            .write(const DetectionsCompanion(synced: Value(true)));
-      case 'proof':
-        await (_db.update(_db.workProofs)..where((w) => w.id.equals(it.missionId)))
-            .write(const WorkProofsCompanion(status: Value('sent')));
-      default:
-        break; // 'video' : rien d'autre à marquer
+  Future<bool> _sendOne(SyncItem item) async {
+    final attemptedAt = DateTime.now();
+    await _patch(
+      item.id,
+      SyncItemsCompanion(
+        status: const Value('sending'),
+        attemptCount: Value(item.attemptCount + 1),
+        lastAttemptAt: Value(attemptedAt),
+        lastError: const Value(null),
+        nextAttemptAt: const Value(null),
+      ),
+    );
+
+    var progressWrites = Future<void>.value();
+    try {
+      await _transport.send(item, (sent) {
+        final sentBytes = sent.clamp(0, item.totalBytes).toInt();
+        progressWrites = progressWrites.then(
+          (_) =>
+              _patch(item.id, SyncItemsCompanion(sentBytes: Value(sentBytes))),
+        );
+      });
+      await progressWrites;
+      await _markSent(item);
+      return true;
+    } catch (error, stackTrace) {
+      try {
+        await progressWrites;
+      } catch (progressError, progressStackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: progressError,
+            stack: progressStackTrace,
+            library: 'sync service',
+            context: ErrorDescription(
+              'while persisting progress for sync item ${item.id}',
+            ),
+          ),
+        );
+      }
+      try {
+        await _markFailed(item.id, error, attemptedAt);
+      } catch (persistError, persistStackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: persistError,
+            stack: persistStackTrace,
+            library: 'sync service',
+            context: ErrorDescription(
+              'while persisting the failed state for sync item ${item.id}',
+            ),
+          ),
+        );
+      }
+      if (error is! TransportException) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'sync service',
+            context: ErrorDescription('while processing sync item ${item.id}'),
+          ),
+        );
+      }
+      return false;
     }
+  }
+
+  Future<void> _markSent(SyncItem item) => _db.transaction(() async {
+    final rawSnapshot = item.sourceSnapshotJson;
+    final sourceSnapshot = rawSnapshot == null
+        ? null
+        : SyncSourceSnapshot.decode(rawSnapshot);
+    final missionLocalId = item.missionLocalId;
+
+    switch (item.kind) {
+      case 'anomalies':
+        final ids = sourceSnapshot?.sources['anomalies'] ?? const <int>[];
+        if (missionLocalId != null && ids.isNotEmpty) {
+          await (_db.update(_db.anomalies)..where(
+                (row) =>
+                    row.id.isIn(ids) &
+                    row.missionId.equals(missionLocalId) &
+                    row.synced.equals(false),
+              ))
+              .write(const AnomaliesCompanion(synced: Value(true)));
+        }
+        break;
+      case 'radar':
+        final ids = sourceSnapshot?.sources['speedMeasures'] ?? const <int>[];
+        if (missionLocalId != null && ids.isNotEmpty) {
+          await (_db.update(_db.speedMeasures)..where(
+                (row) =>
+                    row.id.isIn(ids) &
+                    row.missionId.equals(missionLocalId) &
+                    row.attached.equals(true) &
+                    row.synced.equals(false),
+              ))
+              .write(const SpeedMeasuresCompanion(synced: Value(true)));
+        }
+        break;
+      case 'track':
+        final gpsIds = sourceSnapshot?.sources['gpsPoints'] ?? const <int>[];
+        final detectionIds =
+            sourceSnapshot?.sources['detections'] ?? const <int>[];
+        if (missionLocalId != null && gpsIds.isNotEmpty) {
+          await (_db.update(_db.gpsPoints)..where(
+                (row) =>
+                    row.id.isIn(gpsIds) &
+                    row.missionId.equals(missionLocalId) &
+                    row.synced.equals(false),
+              ))
+              .write(const GpsPointsCompanion(synced: Value(true)));
+        }
+        if (missionLocalId != null && detectionIds.isNotEmpty) {
+          await (_db.update(_db.detections)..where(
+                (row) =>
+                    row.id.isIn(detectionIds) &
+                    row.missionId.equals(missionLocalId) &
+                    row.synced.equals(false),
+              ))
+              .write(const DetectionsCompanion(synced: Value(true)));
+        }
+        break;
+      case 'proof':
+        final proofId = item.workProofLocalId ?? sourceSnapshot?.ownerId;
+        if (proofId != null) {
+          await (_db.update(_db.workProofs)..where(
+                (row) => row.id.equals(proofId) & row.status.equals('ready'),
+              ))
+              .write(const WorkProofsCompanion(status: Value('sent')));
+        }
+        break;
+    }
+
+    final updated =
+        await (_db.update(_db.syncItems)..where(
+              (row) => row.id.equals(item.id) & row.status.equals('sending'),
+            ))
+            .write(
+              SyncItemsCompanion(
+                status: const Value('sent'),
+                sentBytes: Value(item.totalBytes),
+                lastError: const Value(null),
+                nextAttemptAt: const Value(null),
+              ),
+            );
+    if (updated != 1) {
+      throw StateError('Sync item ${item.id} changed during processing.');
+    }
+  });
+
+  Future<void> _markFailed(int id, Object error, DateTime attemptedAt) =>
+      _patch(
+        id,
+        SyncItemsCompanion(
+          status: const Value('failed'),
+          lastError: Value(error.toString()),
+          nextAttemptAt: Value(attemptedAt),
+        ),
+      );
+
+  Future<void> _markBlocked(int id, String reason) => _patch(
+    id,
+    SyncItemsCompanion(
+      status: const Value('failed'),
+      lastError: Value(reason),
+      nextAttemptAt: const Value(null),
+    ),
+  );
+
+  Future<void> _patch(int id, SyncItemsCompanion companion) => (_db.update(
+    _db.syncItems,
+  )..where((item) => item.id.equals(id))).write(companion);
+}
+
+class _QueueSnapshot {
+  const _QueueSnapshot({required this.items, required this.dependencies});
+
+  final List<SyncItem> items;
+  final List<SyncItemDependency> dependencies;
+}
+
+class _ExecutionPlan {
+  const _ExecutionPlan({
+    required this.ordered,
+    required this.prerequisites,
+    required this.blocked,
+  });
+
+  final List<SyncItem> ordered;
+  final Map<int, Set<int>> prerequisites;
+  final Map<int, String> blocked;
+}
+
+class _SyncMutex {
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> protect<T>(Future<T> Function() action) {
+    final result = Completer<T>();
+    final release = Completer<void>();
+    final previous = _tail;
+    _tail = release.future;
+
+    () async {
+      await previous;
+      try {
+        result.complete(await action());
+      } catch (error, stackTrace) {
+        result.completeError(error, stackTrace);
+      } finally {
+        release.complete();
+      }
+    }();
+    return result.future;
   }
 }

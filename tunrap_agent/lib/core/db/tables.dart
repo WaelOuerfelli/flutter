@@ -157,6 +157,7 @@ class SyncItems extends Table {
   TextColumn get kind => text()();
   TextColumn get detail => text().withDefault(const Constant(''))();
   TextColumn get filePath => text().nullable()();
+  TextColumn get sourceSnapshotJson => text().nullable()();
   IntColumn get totalBytes => integer()();
   IntColumn get sentBytes => integer().withDefault(const Constant(0))();
   TextColumn get status => text().withDefault(const Constant('pending'))();

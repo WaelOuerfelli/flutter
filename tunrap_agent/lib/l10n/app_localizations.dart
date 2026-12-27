@@ -743,6 +743,12 @@ abstract class AppLocalizations {
   /// **'Les éléments non envoyés restent dans le téléphone : rien n\'est perdu. Réessayez dès que le réseau revient.'**
   String get connLostMsg;
 
+  /// No description provided for @syncFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'La synchronisation locale a échoué. Les éléments non envoyés restent dans la file.'**
+  String get syncFailed;
+
   /// No description provided for @queueTitle.
   ///
   /// In fr, this message translates to:
